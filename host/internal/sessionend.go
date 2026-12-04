@@ -23,6 +23,8 @@ type shutdownKind int
 const (
 	shutdownNone shutdownKind = iota
 	shutdownJoinTimeout
+	shutdownIdleTimeout
+	shutdownDeadline
 	shutdownStopped
 	shutdownSignaled
 	shutdownCanceled
@@ -30,9 +32,10 @@ const (
 
 // overrides reports whether this is a shutdown whose status, 1, every client
 // is sent in place of what its command returned while it was torn down: a
-// stop, a signal or a cancellation. A join timeout is not one; it keeps its 0.
+// stop, an end time, a signal or a cancellation. A join or idle timeout is not
+// one; each keeps its 0, and fires with no guest to send it to.
 func (k shutdownKind) overrides() bool {
-	return k == shutdownStopped || k == shutdownSignaled || k == shutdownCanceled
+	return k == shutdownStopped || k == shutdownDeadline || k == shutdownSignaled || k == shutdownCanceled
 }
 
 // end is the session-end request a local client is sent for this shutdown,
@@ -42,6 +45,10 @@ func (k shutdownKind) end(sig syscall.Signal) upterm.SessionEnd {
 	switch k {
 	case shutdownJoinTimeout:
 		return upterm.SessionEnd{Cause: upterm.CauseJoinTimeout}
+	case shutdownIdleTimeout:
+		return upterm.SessionEnd{Cause: upterm.CauseIdleTimeout}
+	case shutdownDeadline:
+		return upterm.SessionEnd{Cause: upterm.CauseDeadline}
 	case shutdownStopped:
 		return upterm.SessionEnd{Cause: upterm.CauseStopped}
 	case shutdownSignaled:
@@ -81,6 +88,10 @@ func shutdownCause(o *endOrder, stopCtx context.Context) (shutdownKind, syscall.
 	switch {
 	case errors.Is(cause, ErrJoinTimeout):
 		return shutdownJoinTimeout, 0
+	case errors.Is(cause, ErrIdleTimeout):
+		return shutdownIdleTimeout, 0
+	case errors.Is(cause, ErrDeadline):
+		return shutdownDeadline, 0
 	case errors.Is(cause, ErrSessionStopped):
 		return shutdownStopped, 0
 	case errors.As(cause, &sig):

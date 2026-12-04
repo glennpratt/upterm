@@ -57,7 +57,12 @@ const (
 	ReasonStopped  = "stopped"
 	ReasonCanceled = "canceled"
 	// ReasonJoinTimeout means no guest joined before the deadline; this is a successful session end.
-	ReasonJoinTimeout      = "join_timeout"
+	ReasonJoinTimeout = "join_timeout"
+	// ReasonIdleTimeout means a guest had joined, then nobody was connected for
+	// the idle timeout; like a join timeout, a successful session end.
+	ReasonIdleTimeout = "idle_timeout"
+	// ReasonDeadline means the session reached its end time (--end-at).
+	ReasonDeadline         = "deadline"
 	ReasonStartupFailed    = "startup_failed"
 	ReasonStartupAbandoned = "startup_abandoned"
 )
@@ -132,6 +137,15 @@ type Record struct {
 	// join_timeout record shows the deadline that fired.
 	JoinTimeout  time.Duration `json:"join_timeout,omitempty"`
 	JoinDeadline time.Time     `json:"join_deadline,omitzero"`
+	// IdleTimeout is the idle timeout the session holds: zero when none is set
+	// or a caller turned it off. IdleDeadline is when it ends the session:
+	// zero unless it is counting, which it does only after a guest has joined
+	// and while nobody is connected. EndAt is the time the session ends at,
+	// whoever is connected; zero for none. Persistence, as JoinTimeout is: a
+	// live `session info` reads them from the daemon.
+	IdleTimeout  time.Duration `json:"idle_timeout,omitempty"`
+	IdleDeadline time.Time     `json:"idle_deadline,omitzero"`
+	EndAt        time.Time     `json:"end_at,omitzero"`
 	Status       string        `json:"status"`
 	Reason       string        `json:"reason"`
 	// Reconnect is "supported" or "unsupported" once the first connection has

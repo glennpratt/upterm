@@ -169,6 +169,8 @@ func buildDaemonHost(ctx context.Context, name string, opts hostOptions, child *
 		Name:              name,
 		Command:           opts.command,
 		JoinTimeout:       opts.joinTimeout,
+		IdleTimeout:       opts.idleTimeout,
+		EndAt:             opts.endAt,
 		ForceCommand:      opts.forceCommand,
 		HideClientIP:      shouldHideClientIP(),
 		Signers:           signers,

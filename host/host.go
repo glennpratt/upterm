@@ -267,6 +267,17 @@ type Host struct {
 	// leaves.
 	JoinTimeout time.Duration
 
+	// IdleTimeout ends the session once a guest has joined and then nobody --
+	// guest, guest command, forwarding or the host's own terminal -- has been
+	// connected for this long. Zero sets none. `upterm session set
+	// --idle-timeout 0` turns it off for good: whoever does that claims the
+	// session, and ending it is then theirs to do.
+	IdleTimeout time.Duration
+
+	// EndAt ends the session at this time, whoever is connected. Zero sets
+	// none; `upterm session set --end-at` replaces or clears it.
+	EndAt time.Time
+
 	// joinClock is the clock each Run's join state reads and arms its
 	// timeout on. A per-Host test hook, so a test can fire the timeout
 	// itself; zero is the real clock.
@@ -366,6 +377,13 @@ var ErrNoInitialClient = internal.ErrNoInitialClient
 
 // errJoinTimeout requests group teardown; Run maps this winning outcome to success.
 var errJoinTimeout = internal.ErrJoinTimeout
+
+// errIdleTimeout requests group teardown; Run maps it to success, as it does
+// errJoinTimeout.
+var errIdleTimeout = internal.ErrIdleTimeout
+
+// errDeadline requests group teardown at the session's end time.
+var errDeadline = internal.ErrDeadline
 
 // errSessionStopped retains the cancellation contract for Host.Run callers.
 var errSessionStopped = internal.ErrSessionStopped
@@ -477,12 +495,16 @@ type clientLifecycle struct {
 	onGuestJoin func(*api.Client) error
 	onJoined    func(*api.Client)
 	onLeft      func(*api.Client)
+	// onConnected, if set, is told how many clients are connected each time
+	// one joins or leaves.
+	onConnected func(n int)
 	logger      *slog.Logger
 	recordPath  string
 }
 
 func (l *clientLifecycle) joined(client *api.Client, qualifiesAsGuestJoin bool) {
 	_ = l.repo.Add(client)
+	l.reportConnected()
 	if l.logger != nil {
 		l.logger.Info("Client joined", "client", client.Addr)
 	}
@@ -517,8 +539,16 @@ func (l *clientLifecycle) left(id string, final *api.Client) {
 		l.logger.Info("Client left", "client", client.Addr)
 	}
 	l.repo.Delete(id)
+	l.reportConnected()
 	if l.onLeft != nil {
 		l.onLeft(client)
+	}
+}
+
+// reportConnected tells onConnected how many clients are connected now.
+func (l *clientLifecycle) reportConnected() {
+	if l.onConnected != nil {
+		l.onConnected(len(l.repo.Clients()))
 	}
 }
 
@@ -686,6 +716,8 @@ func (c *Host) Run(ctx context.Context) (runErr error) {
 	)
 
 	joins := newJoinState(c.JoinTimeout, c.joinClock)
+	// The idle timeout and end time, on the same clock.
+	limits := newLimitsState(c.IdleTimeout, c.EndAt, c.joinClock)
 	// On the Host for JoinState, before anything that could ask runs. Cleared
 	// on the way out for SessionDir's reason: a Host between runs has no
 	// session to answer for.
@@ -943,6 +975,10 @@ func (c *Host) Run(ctx context.Context) (runErr error) {
 			s := joins.snapshot()
 			r.JoinTimeout = s.Timeout
 			r.JoinDeadline = s.Deadline
+			l := limits.snapshot()
+			r.IdleTimeout = l.IdleTimeout
+			r.IdleDeadline = l.IdleDeadline
+			r.EndAt = l.EndAt
 		}); err != nil {
 			logger.Warn("failed to publish the join timeout; the session enforces it regardless", "error", err)
 		}
@@ -985,8 +1021,16 @@ func (c *Host) Run(ctx context.Context) (runErr error) {
 			return setJoinTimeoutResponse(res)
 		},
 		JoinState: func() *api.JoinState { return apiJoinState(joins.snapshot()) },
-		Name:      sessionName,
-		State:     state.snapshot,
+		OnSetSessionLimits: func(idleTimeout *time.Duration, endAt *time.Time) *api.SetSessionLimitsResponse {
+			res := limits.set(idleTimeout, endAt)
+			if res.IdleOutcome != limitEnding {
+				markJoinDirty()
+			}
+			return setSessionLimitsResponse(res)
+		},
+		Limits: func() *api.SessionLimits { return apiSessionLimits(limits.snapshot()) },
+		Name:   sessionName,
+		State:  state.snapshot,
 	}
 	if err := adminServer.Listen(c.AdminSocketFile); err != nil {
 		logger.Error("Failed to bind the admin socket", "socket", c.AdminSocketFile, "error", err)
@@ -1128,6 +1172,7 @@ func (c *Host) Run(ctx context.Context) (runErr error) {
 			return nil
 		}, func(error) {
 			joins.close()
+			limits.close()
 			close(tearingDown)
 		})
 	}
@@ -1253,6 +1298,13 @@ func (c *Host) Run(ctx context.Context) (runErr error) {
 		repo: clientRepo, pendingLeft: make(map[string]*api.Client),
 		onJoined: c.ClientJoinedCallback, onLeft: c.ClientLeftCallback,
 		logger: logger,
+		// Every client in the repo counts towards the idle timeout's "nobody
+		// connected", whatever its kind.
+		onConnected: func(n int) {
+			if limits.connected(n) {
+				markJoinDirty()
+			}
+		},
 	}
 	if guestLatch != nil {
 		lifecycle.onGuestJoin = guestLatch.note
@@ -1264,6 +1316,16 @@ func (c *Host) Run(ctx context.Context) (runErr error) {
 			}
 			return nil
 		}
+	}
+	// A guest's join is also what lets the idle timeout count, from the first
+	// moment nobody is connected.
+	onGuestJoin := lifecycle.onGuestJoin
+	lifecycle.onGuestJoin = func(client *api.Client) error {
+		err := onGuestJoin(client)
+		if client.GetKind() == api.Client_GUEST && limits.guestJoined() {
+			markJoinDirty()
+		}
+		return err
 	}
 	{
 		g.Add(func() error {
@@ -1459,6 +1521,41 @@ func (c *Host) Run(ctx context.Context) (runErr error) {
 		})
 	}
 
+	{
+		// The idle timeout's and end time's enforcement, shaped as the join
+		// timeout's: limitsState decides everything about them, and this
+		// actor turns a committed expiry into the group's winner.
+		stop := make(chan struct{})
+		g.Add(func() error {
+			if c.IdleTimeout > 0 || !c.EndAt.IsZero() {
+				markJoinDirty()
+			}
+			select {
+			case <-sessionReady:
+			case <-stop:
+				return nil
+			case <-ctx.Done():
+				return errors.Join(ctx.Err(), context.Cause(ctx))
+			}
+			select {
+			case <-limits.IdleFired():
+				return errIdleTimeout
+			case <-limits.EndFired():
+				// Ended as a stop is: the run's context is cancelled with the
+				// cause first, so every handler reads it however the
+				// teardown is ordered, and a connected guest is told 1.
+				cancelRun(errDeadline)
+				return errDeadline
+			case <-stop:
+				return nil
+			case <-ctx.Done():
+				return errors.Join(ctx.Err(), context.Cause(ctx))
+			}
+		}, func(err error) {
+			close(stop)
+		})
+	}
+
 	err = g.Run()
 
 	out := classifyRun(err, sshServer.CommandResult(), abandonedBy(ctx) && !closed(cmdReady))
@@ -1469,7 +1566,14 @@ func (c *Host) Run(ctx context.Context) (runErr error) {
 		logger.Info("no guest joined within the join timeout; session ended", "timeout", joins.snapshot().Timeout)
 	}
 
-	if errors.Is(err, errJoinTimeout) {
+	switch out.reason {
+	case sessiondir.ReasonIdleTimeout:
+		logger.Info("nobody was connected within the idle timeout; session ended", "timeout", limits.snapshot().IdleTimeout)
+	case sessiondir.ReasonDeadline:
+		logger.Info("the session reached its end time; session ended", "end_at", limits.snapshot().EndAt)
+	}
+
+	if errors.Is(err, errJoinTimeout) || errors.Is(err, errIdleTimeout) {
 		return nil
 	}
 	return err

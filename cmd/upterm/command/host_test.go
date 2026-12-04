@@ -86,6 +86,22 @@ func Test_hostValueChecks(t *testing.T) {
 	require.NoError(t, validateReadOnlyForwarding(false, true))
 	require.ErrorContains(t, validateReadOnlyForwarding(true, true), "--read-only and --allow-local-tcp-forwarding cannot be used together")
 
+	require.NoError(t, validateIdleTimeout(0))
+	require.NoError(t, validateIdleTimeout(15*time.Minute))
+	require.EqualError(t, validateIdleTimeout(-time.Second), "--idle-timeout cannot be negative; use 0 for none")
+
+	now := time.Date(2026, 12, 4, 18, 0, 0, 0, time.UTC)
+	got, err := parseEndAt("", now)
+	require.NoError(t, err)
+	require.True(t, got.IsZero(), "empty is none")
+	got, err = parseEndAt("2026-12-04T13:30:00-05:00", now)
+	require.NoError(t, err)
+	require.Equal(t, time.Date(2026, 12, 4, 18, 30, 0, 0, time.UTC), got, "read as UTC")
+	_, err = parseEndAt("in 30m", now)
+	require.EqualError(t, err, `--end-at must be an RFC 3339 time such as 2026-12-04T18:30:00Z, got "in 30m"`)
+	_, err = parseEndAt("2026-12-04T17:59:00Z", now)
+	require.EqualError(t, err, "--end-at 2026-12-04T17:59:00Z has already passed")
+
 	require.NoError(t, validateDetachAccept(false, false))
 	require.NoError(t, validateDetachAccept(false, true))
 	require.NoError(t, validateDetachAccept(true, true))

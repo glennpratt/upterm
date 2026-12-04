@@ -41,6 +41,16 @@ var ErrNoInitialClient = errors.New("no client attached before the command could
 // the server context cancellation cause so attached clients also exit zero.
 var ErrJoinTimeout = errors.New("no guest joined within the join timeout")
 
+// ErrIdleTimeout marks the winning idle timeout: a guest had joined, and then
+// nobody was connected for the idle timeout. Like ErrJoinTimeout, it is a
+// successful end.
+var ErrIdleTimeout = errors.New("nobody was connected within the idle timeout")
+
+// ErrDeadline marks the winning end time: the session ended at the time it
+// was given, whoever was connected. Clients are sent 1, as for a stop: what a
+// command returned while it was cut off is not its outcome.
+var ErrDeadline = errors.New("the session reached its end time")
+
 // ErrSessionStopped is the cause of a session stopped through the admin API;
 // host aliases it as errSessionStopped.
 var ErrSessionStopped = fmt.Errorf("session stopped: %w", context.Canceled)
@@ -1661,9 +1671,11 @@ func (h *sessionHandler) HandleSession(sess gssh.Session) {
 		// hangup, and a command that handles it and exits 0 would tell every
 		// client the session succeeded.
 		h.exitWith(sess, kind.end(sig), 1)
-	case h.kind == kindHost && kind == shutdownJoinTimeout:
-		// The command was killed by a successful first-guest deadline. Its
-		// resulting signal is not the attached foreground client's outcome.
+	case h.kind == kindHost && (kind == shutdownJoinTimeout || kind == shutdownIdleTimeout):
+		// The command was killed by a successful first-guest deadline, or by
+		// the idle timeout -- which a connected client keeps from counting,
+		// so only one that attached as it committed sees this. Its resulting
+		// signal is not the attached foreground client's outcome.
 		sendSessionEnd(serverConn(sess), kind.end(sig))
 		// The group has drained command output before this final notice. Bound
 		// both the write and exit request: a terminal that stopped reading must
@@ -1676,7 +1688,11 @@ func (h *sessionHandler) HandleSession(sess gssh.Session) {
 			}
 		})
 		defer noticeTimer.Stop()
-		_, _ = io.WriteString(sess, "\r\nupterm: no guest joined within the join timeout; session ended\r\n")
+		notice := "\r\nupterm: no guest joined within the join timeout; session ended\r\n"
+		if kind == shutdownIdleTimeout {
+			notice = "\r\nupterm: nobody was connected within the idle timeout; session ended\r\n"
+		}
+		_, _ = io.WriteString(sess, notice)
 		_ = sess.Exit(0)
 	case commandDone && h.commandResult != nil:
 		// The session ended because the command did. Its status is the

@@ -75,6 +75,8 @@ func TestRefusalLineIsTheAlreadyEndedLineQuoted(t *testing.T) {
 		{ended{Reason: sessiondir.ReasonStopped}, `session "build" was already stopped`},
 		{ended{Reason: sessiondir.ReasonSignaled, SignalNumber: ptr(15)}, `session "build" has already ended by signal SIGTERM`},
 		{ended{Reason: sessiondir.ReasonJoinTimeout}, `session "build" has already ended: no guest joined within the join timeout`},
+		{ended{Reason: sessiondir.ReasonIdleTimeout}, `session "build" has already ended: nobody was connected within the idle timeout`},
+		{ended{Reason: sessiondir.ReasonDeadline}, `session "build" has already ended: it reached its end time`},
 		{ended{Reason: sessiondir.ReasonStartupFailed, LogPath: "/l"}, `session "build" failed to start (see /l)`},
 		{ended{Reason: sessiondir.ReasonUnknown}, `session "build" has already ended for a reason upterm didn't record`},
 	} {
@@ -120,6 +122,10 @@ func TestEndLineFromAnAttachResult(t *testing.T) {
 			"upterm: the session was stopped", "upterm: the session was stopped"},
 		{"join timeout", attach.Result{Reason: attach.Exited, Cause: attach.Cause{Kind: attach.CauseJoinTimeout}},
 			"", ""},
+		{"idle timeout", attach.Result{Reason: attach.Exited, Cause: attach.Cause{Kind: attach.CauseIdleTimeout}},
+			"", ""},
+		{"end time", attach.Result{Reason: attach.Exited, Status: 1, Cause: attach.Cause{Kind: attach.CauseDeadline}},
+			"upterm: the session reached its end time", "upterm: the session reached its end time"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := endedFromResult(tc.res)

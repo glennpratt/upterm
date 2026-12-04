@@ -8,6 +8,7 @@ service AdminService {
   rpc GetSession(GetSessionRequest) returns (GetSessionResponse) {}
   rpc StopSession(StopSessionRequest) returns (StopSessionResponse) {}
   rpc SetJoinTimeout(SetJoinTimeoutRequest) returns (SetJoinTimeoutResponse) {}
+  rpc SetSessionLimits(SetSessionLimitsRequest) returns (SetSessionLimitsResponse) {}
 }
 
 message GetSessionRequest {}
@@ -56,6 +57,44 @@ message JoinState {
   int64 first_guest_joined_unix_nano = 3; // the first guest's join
 }
 
+// SetSessionLimitsRequest changes the session's idle timeout, its end time, or
+// both. A field left unset is left as it is.
+message SetSessionLimitsRequest {
+  // launch_id binds the request to the launch the caller read, for the reason
+  // StopSessionRequest's does.
+  string launch_id = 1;
+  // idle_timeout_nanos replaces the idle timeout: how long the session lasts
+  // with nobody connected and no guest's command running, once a guest has
+  // joined. Zero turns it off for good -- the caller is claiming the session,
+  // and ending it is now theirs to do.
+  optional int64 idle_timeout_nanos = 2;
+  // end_at_unix_nano replaces the time the session ends at, whoever is
+  // connected; zero clears it. A time already past ends the session at once.
+  optional int64 end_at_unix_nano = 3;
+}
+
+message SetSessionLimitsResponse {
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    UNCHANGED = 1; // the request didn't name this limit
+    COUNTING = 2;  // limits says when it fires
+    WAITING = 3;   // idle only: counts once a guest has joined and everyone has gone
+    DISABLED = 4;
+    ENDING = 5;    // a limit already fired, or the session is tearing down
+  }
+  Outcome idle = 1;
+  Outcome end_at = 2;
+  SessionLimits limits = 3;
+}
+
+// SessionLimits is a session's idle timeout and end time. A zero field is
+// absent.
+message SessionLimits {
+  int64 idle_timeout_nanos = 1;      // set and not turned off
+  int64 idle_deadline_unix_nano = 2; // counting: nobody is connected, and this is when it fires
+  int64 end_at_unix_nano = 3;        // the session ends at this time, whoever is connected
+}
+
 message GetSessionResponse {
   string session_id = 1;
   repeated string command = 2;
@@ -90,6 +129,7 @@ message GetSessionResponse {
   optional string file_transfer = 21;                 // off, downloads, all
   optional bool file_transfer_approval_required = 22; // each guest file transfer waits for the host's dialog
   optional bool local_forwarding = 23;
+  SessionLimits limits = 24; // the idle timeout and end time as the daemon holds them; unset from daemons before this field
 }
 
 message AuthorizedKey {

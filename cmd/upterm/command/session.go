@@ -216,7 +216,7 @@ func waitExitCode(rec *sessiondir.Record) int {
 			return waitUnavailableCode
 		}
 		return *rec.ExitCode
-	case sessiondir.ReasonJoinTimeout, sessiondir.ReasonStopped:
+	case sessiondir.ReasonJoinTimeout, sessiondir.ReasonIdleTimeout, sessiondir.ReasonDeadline, sessiondir.ReasonStopped:
 		// Nobody joined, or somebody asked. Neither is a failed build, and
 		// reddening the first would make --join-timeout unusable in CI.
 		return 0
@@ -271,6 +271,10 @@ type currentInfo struct {
 	JoinTimeout        string    `json:"joinTimeout,omitempty"`
 	JoinDeadline       time.Time `json:"joinDeadline,omitzero"`
 	FirstGuestJoinedAt time.Time `json:"firstGuestJoinedAt,omitzero"`
+	// The idle timeout and end time, as sessionInfo has them.
+	IdleTimeout  string    `json:"idleTimeout,omitempty"`
+	IdleDeadline time.Time `json:"idleDeadline,omitzero"`
+	EndAt        time.Time `json:"endAt,omitzero"`
 
 	// From the optional fields, which only a daemon newer than 0.38.0 sends.
 	// Each is left out when the daemon doesn't send it, and a string is left
@@ -338,6 +342,10 @@ func currentInfoFrom(sess *api.GetSessionResponse) currentInfo {
 	info.JoinTimeout = join.JoinTimeout
 	info.JoinDeadline = join.JoinDeadline
 	info.FirstGuestJoinedAt = join.FirstGuestJoinedAt
+	limits := withLiveLimits(sessionInfo{}, sess)
+	info.IdleTimeout = limits.IdleTimeout
+	info.IdleDeadline = limits.IdleDeadline
+	info.EndAt = limits.EndAt
 
 	if joinable(info.Status) {
 		// A host URL that won't parse costs the connect strings, not the
@@ -798,15 +806,18 @@ func pidOf(rec *sessiondir.Record) string {
 	return fmt.Sprintf("pid %d", rec.Pid)
 }
 
-// setCmd changes a running session's settings. --join-timeout is the only one
-// today, so its help says what it does now; the command is named for the verb
-// so later settings can join it.
+// setCmd changes a running session's limits: its join timeout, its idle
+// timeout and its end time.
 func setCmd() *cobra.Command {
-	var joinTimeout time.Duration
+	var (
+		joinTimeout, idleTimeout time.Duration
+		endAt                    string
+	)
 	cmd := &cobra.Command{
 		Use:   "set NAME|ID",
-		Short: "Change a session's join timeout",
-		Long: `Change a session's join timeout, given its name or session ID.
+		Short: "Change a session's join timeout, idle timeout or end time",
+		Long: `Change a session's join timeout, idle timeout or end time, given its name or
+session ID. Name any of them; the others are left as they are.
 
 ` + nameOrIDHelp + `
 
@@ -816,10 +827,21 @@ replaces any join timeout already set, including one given to
 again with the same duration extends the deadline. 0 disables it. Before the
 session is ready, the timeout counts from readiness.
 
-A guest who joins, however briefly and whether by terminal or SFTP, claims the
-session: the automatic join timeout is disabled for the rest of its life, and
-a later set says so and changes nothing. After that, nothing ends the session
-but its command exiting or 'upterm session stop'.
+A guest who joins, however briefly and whether by terminal, SFTP or a command
+(--allow-exec), claims the session: the automatic join timeout is disabled for
+the rest of its life, and a later --join-timeout says so and changes nothing.
+
+--idle-timeout D ends the session once a guest has joined and then nobody --
+a terminal, an SFTP transfer, a guest's command while it runs, a forward, or
+the host's own terminal -- has been connected for D. It replaces any idle
+timeout already set; if nobody is connected now, it counts from now. 0 turns
+it off for good: whoever does that is claiming the session, and ending it is
+then theirs to do, with 'upterm session stop'.
+
+--end-at TIME ends the session at TIME (RFC 3339, e.g. 2026-12-04T18:30:00Z),
+whoever is connected: guests are cut off, and told 1, as for a stop. It
+replaces any end time already set; an empty TIME clears it. A time already
+past is refused.
 
 'upterm session wait NAME' blocks until the session ends; interrupting it
 leaves the session running. 'upterm session stop NAME' ends it.
@@ -849,31 +871,64 @@ info NAME' shows what the session holds.`,
   # Give 20 more minutes from now, replacing the current window:
   upterm session set build --join-timeout 20m
 
-  # Turn the join timeout off:
-  upterm session set build --join-timeout 0
+  # End the session 15 minutes after everyone has left:
+  upterm session set build --idle-timeout 15m
+
+  # Claim it: no idle timeout; ending it is now yours to do:
+  upterm session set build --idle-timeout 0
+
+  # End it at a fixed time, whoever is connected:
+  upterm session set build --end-at 2026-12-04T18:30:00Z
 
   # Give a session 10 minutes, given its session ID:
   upterm session set d3k5fia7m4us73ehblug --join-timeout 10m`,
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completeSessionNames,
 		RunE: func(c *cobra.Command, args []string) error {
-			if !c.Flags().Changed("join-timeout") {
-				return fmt.Errorf("nothing to set: pass --join-timeout")
+			var req setRequest
+			if c.Flags().Changed("join-timeout") {
+				if joinTimeout < 0 {
+					return fmt.Errorf("--join-timeout must not be negative, got %s", shortDuration(joinTimeout))
+				}
+				req.joinTimeout = &joinTimeout
 			}
-			if joinTimeout < 0 {
-				return fmt.Errorf("--join-timeout must not be negative, got %s", shortDuration(joinTimeout))
+			if c.Flags().Changed("idle-timeout") {
+				if err := validateIdleTimeout(idleTimeout); err != nil {
+					return err
+				}
+				req.idleTimeout = &idleTimeout
 			}
-			return setSession(c.Context(), args[0], joinTimeout, os.Stdout)
+			if c.Flags().Changed("end-at") {
+				t, err := parseEndAt(endAt, time.Now())
+				if err != nil {
+					return err
+				}
+				req.endAt = &t
+			}
+			if req.joinTimeout == nil && req.idleTimeout == nil && req.endAt == nil {
+				return fmt.Errorf("nothing to set: pass --join-timeout, --idle-timeout or --end-at")
+			}
+			return setSession(c.Context(), args[0], req, os.Stdout)
 		},
 	}
 	cmd.Flags().DurationVar(&joinTimeout, "join-timeout", 0, "End the session this long from now unless a guest joins first (e.g. 10m). Replaces any join timeout already set; 0 disables it.")
-	perRun(cmd.Flags(), "join-timeout")
+	cmd.Flags().DurationVar(&idleTimeout, "idle-timeout", 0, "End the session once a guest has joined and then nobody has been connected this long (e.g. 15m). 0 turns it off for good: ending the session is then yours to do.")
+	cmd.Flags().StringVar(&endAt, "end-at", "", "End the session at this time (RFC 3339, e.g. 2026-12-04T18:30:00Z), whoever is connected. Empty clears it.")
+	perRun(cmd.Flags(), "join-timeout", "idle-timeout", "end-at")
 	return cmd
 }
 
-// setSession sets the named session's join timeout and reports what the
-// session answered.
-func setSession(ctx context.Context, arg string, joinTimeout time.Duration, out io.Writer) error {
+// setRequest is what `session set` was asked to change; a nil field is left
+// as it is. A zero endAt clears the end time.
+type setRequest struct {
+	joinTimeout *time.Duration
+	idleTimeout *time.Duration
+	endAt       *time.Time
+}
+
+// setSession changes the named session's limits and reports what the session
+// answered.
+func setSession(ctx context.Context, arg string, req setRequest, out io.Writer) error {
 	stateRoot := utils.UptermStateDir()
 	lookupCtx, cancelLookup := context.WithTimeout(ctx, sessionQueryTimeout)
 	r, err := resolveSession(lookupCtx, arg)
@@ -910,22 +965,48 @@ func setSession(ctx context.Context, arg string, joinTimeout time.Duration, out 
 	defer func() { _ = conn.Close() }()
 	client := api.NewAdminServiceClient(conn)
 	rpcCtx, cancelRPC := context.WithTimeout(ctx, sessionQueryTimeout)
+	defer cancelRPC()
 	// Dialled before anything is sent. The client connects lazily, so a
 	// request that failed can't say whether it ever left; a dial that failed
 	// can, and then the text can promise that nothing was changed. One budget
 	// covers both: a socket that answers the dial answers at once.
 	if err := dialAdmin(rpcCtx, adminSocket); err != nil {
-		cancelRPC()
 		return setFailed(ctx, r, rec, err, false, out)
 	}
 	// The launch that was inspected, for stopSession's reason: a session that
 	// ended between the read and this call hands its name and socket on.
-	resp, err := client.SetJoinTimeout(rpcCtx, &api.SetJoinTimeoutRequest{LaunchId: rec.LaunchID, TimeoutNanos: int64(joinTimeout)})
-	cancelRPC()
-	if err != nil {
-		return setFailed(ctx, r, rec, err, true, out)
+	if req.joinTimeout != nil {
+		resp, err := client.SetJoinTimeout(rpcCtx, &api.SetJoinTimeoutRequest{LaunchId: rec.LaunchID, TimeoutNanos: int64(*req.joinTimeout)})
+		if err != nil {
+			return setFailed(ctx, r, rec, err, true, out)
+		}
+		if err := printSetOutcome(out, name, resp); err != nil {
+			return err
+		}
 	}
-	return printSetOutcome(out, name, resp)
+	if req.idleTimeout != nil || req.endAt != nil {
+		limitsReq := &api.SetSessionLimitsRequest{LaunchId: rec.LaunchID}
+		if req.idleTimeout != nil {
+			n := int64(*req.idleTimeout)
+			limitsReq.IdleTimeoutNanos = &n
+		}
+		if req.endAt != nil {
+			var n int64
+			if !req.endAt.IsZero() {
+				n = req.endAt.UnixNano()
+			}
+			limitsReq.EndAtUnixNano = &n
+		}
+		resp, err := client.SetSessionLimits(rpcCtx, limitsReq)
+		if err != nil {
+			if status.Code(err) == codes.Unimplemented {
+				return fmt.Errorf("session %s was started by an upterm without --idle-timeout and --end-at (%s); upgrading this upterm does not change a running session, so start it again with one that has them", name, pidOf(rec))
+			}
+			return setFailed(ctx, r, rec, err, true, out)
+		}
+		return printLimitsOutcome(out, name, resp)
+	}
+	return nil
 }
 
 // dialAdmin connects to the admin socket and hangs up, to find out whether
@@ -1041,6 +1122,50 @@ func printSetOutcome(out io.Writer, name string, resp *api.SetJoinTimeoutRespons
 	return err
 }
 
+// printLimitsOutcome says what the session did with a change to its idle
+// timeout and end time, a line for each one the request named.
+func printLimitsOutcome(out io.Writer, name string, resp *api.SetSessionLimitsResponse) error {
+	l := resp.GetLimits()
+	if resp.GetIdle() == api.SetSessionLimitsResponse_ENDING || resp.GetEndAt() == api.SetSessionLimitsResponse_ENDING {
+		_, err := fmt.Fprintf(out, "session %s is ending\n", name)
+		return err
+	}
+	idleTimeout := shortDuration(time.Duration(l.GetIdleTimeoutNanos()))
+	switch resp.GetIdle() {
+	case api.SetSessionLimitsResponse_UNCHANGED:
+	case api.SetSessionLimitsResponse_COUNTING:
+		if _, err := fmt.Fprintf(out, "session %s ends at %s unless someone connects (idle timeout %s)\n", name,
+			unixNanoUTC(l.GetIdleDeadlineUnixNano()).Format(time.RFC3339), idleTimeout); err != nil {
+			return err
+		}
+	case api.SetSessionLimitsResponse_WAITING:
+		if _, err := fmt.Fprintf(out, "session %s: idle timeout %s, counting once a guest has joined and nobody is connected\n", name, idleTimeout); err != nil {
+			return err
+		}
+	case api.SetSessionLimitsResponse_DISABLED:
+		if _, err := fmt.Fprintf(out, "session %s: idle timeout off; ending the session is yours to do (upterm session stop %s)\n", name, name); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("session %s answered with an outcome this upterm does not know (%v), so the change may have taken effect; 'upterm session info %s' shows what the session holds", name, resp.GetIdle(), name)
+	}
+	switch resp.GetEndAt() {
+	case api.SetSessionLimitsResponse_UNCHANGED:
+	case api.SetSessionLimitsResponse_COUNTING:
+		if _, err := fmt.Fprintf(out, "session %s ends at %s, whoever is connected\n", name,
+			unixNanoUTC(l.GetEndAtUnixNano()).Format(time.RFC3339)); err != nil {
+			return err
+		}
+	case api.SetSessionLimitsResponse_DISABLED:
+		if _, err := fmt.Fprintf(out, "session %s: end time cleared\n", name); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("session %s answered with an outcome this upterm does not know (%v), so the change may have taken effect; 'upterm session info %s' shows what the session holds", name, resp.GetEndAt(), name)
+	}
+	return nil
+}
+
 func current() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "current",
@@ -1059,7 +1184,7 @@ Output formats:
 Template variables: SessionID, ClientCount (this session's terminals and
 guests), GuestCount, CountsKnown, Host, Command, ForceCommand, Access,
 ConnectedClients, LaunchID, Open, JoinStateSource, JoinTimeout, JoinDeadline,
-FirstGuestJoinedAt, Name, Status, Reconnect, TunnelReason, TunnelLostAt,
+FirstGuestJoinedAt, IdleTimeout, IdleDeadline, EndAt, Name, Status, Reconnect, TunnelReason, TunnelLostAt,
 NextAttemptAt, StartConfirmed, ReadOnly, FileTransfer,
 FileTransferApprovalRequired, LocalForwarding, SSHCommand and JoinCommand.
 From LaunchID on, a variable the session's upterm doesn't report is empty,
@@ -1262,6 +1387,16 @@ type sessionInfo struct {
 	// session ended.
 	JoinTimeout  string    `json:"joinTimeout,omitempty"`
 	JoinDeadline time.Time `json:"joinDeadline,omitzero"`
+	// IdleTimeout is the idle timeout set on the session, compact as
+	// JoinTimeout is; absent when none is set or it was turned off.
+	// IdleDeadline is when it ends the session: absent unless it is counting
+	// (a guest has joined and nobody is connected), or it was when the
+	// session ended. EndAt is the time the session ends at, whoever is
+	// connected; absent for none. From the daemon when it answers with them,
+	// from the record otherwise.
+	IdleTimeout  string    `json:"idleTimeout,omitempty"`
+	IdleDeadline time.Time `json:"idleDeadline,omitzero"`
+	EndAt        time.Time `json:"endAt,omitzero"`
 	// JoinStateSource says where those two came from, in every state, empty
 	// and claimed included: "daemon" when the daemon answered for this
 	// launch, even to say there is no timeout; "record" otherwise. Without
@@ -1398,6 +1533,7 @@ func heldInfo(ctx context.Context, runtimeRoot string, rec *sessiondir.Record) (
 		return info, nil, nil
 	}
 	info = withLiveJoinState(info, sess)
+	info = withLiveLimits(info, sess)
 	info = withSessionReport(info, sess)
 
 	// Only ready and reconnecting say the connect string is one anyone can
@@ -1509,6 +1645,28 @@ func infoFromRecord(rec *sessiondir.Record, status string) sessionInfo {
 	info.JoinDeadline = rec.JoinDeadline.UTC()
 	info = withClaimRule(info)
 	info.JoinStateSource = joinStateFromRecord
+	if rec.IdleTimeout > 0 {
+		info.IdleTimeout = shortDuration(rec.IdleTimeout)
+	}
+	info.IdleDeadline = rec.IdleDeadline.UTC()
+	info.EndAt = rec.EndAt.UTC()
+	return info
+}
+
+// withLiveLimits replaces the record's idle timeout and end time with the
+// daemon's, when it reports them; a daemon from before limits reports none,
+// and the record's view stands.
+func withLiveLimits(info sessionInfo, sess *api.GetSessionResponse) sessionInfo {
+	l := sess.GetLimits()
+	if l == nil {
+		return info
+	}
+	info.IdleTimeout = ""
+	if l.GetIdleTimeoutNanos() > 0 {
+		info.IdleTimeout = shortDuration(time.Duration(l.GetIdleTimeoutNanos()))
+	}
+	info.IdleDeadline = unixNanoUTC(l.GetIdleDeadlineUnixNano())
+	info.EndAt = unixNanoUTC(l.GetEndAtUnixNano())
 	return info
 }
 

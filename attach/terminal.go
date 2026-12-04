@@ -187,6 +187,12 @@ const (
 	// CauseJoinTimeout: no guest joined within the join timeout. The status
 	// is 0, which is why a cause is needed to tell this from an ordinary exit.
 	CauseJoinTimeout
+	// CauseIdleTimeout: a guest had joined, then nobody was connected for the
+	// idle timeout. The status is 0, as for a join timeout.
+	CauseIdleTimeout
+	// CauseDeadline: the session reached its end time. The status is 1, as
+	// for a stop.
+	CauseDeadline
 	// CauseUnknown: the daemon said why, but not in words this client knows:
 	// a cause from a later daemon, or a payload this client can't decode. No
 	// reason is guessed, and the status isn't taken for the command's either,

@@ -1883,6 +1883,8 @@ func TestWaitExitCodeForReason(t *testing.T) {
 		{"exited non-zero", sessiondir.Record{Reason: sessiondir.ReasonExited, ExitCode: code(3)}, 3},
 		{"exited with no code", sessiondir.Record{Reason: sessiondir.ReasonExited}, 125},
 		{"join timeout is success", sessiondir.Record{Reason: sessiondir.ReasonJoinTimeout}, 0},
+		{"idle timeout is success", sessiondir.Record{Reason: sessiondir.ReasonIdleTimeout}, 0},
+		{"an end time is success", sessiondir.Record{Reason: sessiondir.ReasonDeadline}, 0},
 		{"stop is success", sessiondir.Record{Reason: sessiondir.ReasonStopped}, 0},
 		{"parent cancellation unavailable", sessiondir.Record{Reason: sessiondir.ReasonCanceled}, 125},
 		{"unrecognised signal", sessiondir.Record{Reason: sessiondir.ReasonSignaled, Signal: "nope"}, 125},
@@ -2186,6 +2188,9 @@ func TestFailuresOtherThanNotFoundKeepExitOne(t *testing.T) {
 	require.False(t, errors.As(err, &ec), "a held session whose socket does not answer is not a missing one")
 }
 
+// joinOnly is a `session set` that names only --join-timeout.
+func joinOnly(d time.Duration) setRequest { return setRequest{joinTimeout: &d} }
+
 func Test_setSession(t *testing.T) {
 	at := time.Date(2026, 9, 25, 12, 40, 0, 0, time.UTC)
 	for _, tc := range []struct {
@@ -2216,7 +2221,7 @@ func Test_setSession(t *testing.T) {
 				return tc.resp, nil
 			})
 			var out bytes.Buffer
-			require.NoError(t, setSession(context.Background(), "s1", 10*time.Minute, &out))
+			require.NoError(t, setSession(context.Background(), "s1", joinOnly(10*time.Minute), &out))
 			require.Equal(t, tc.want, out.String())
 			in := <-asked
 			require.Equal(t, d.LaunchID(), in.GetLaunchId(), "the request names the launch the record named")
@@ -2228,7 +2233,7 @@ func Test_setSession(t *testing.T) {
 func Test_setSession_failures(t *testing.T) {
 	t.Run("no such session exits 4", func(t *testing.T) {
 		setupSessionRoots(t)
-		err := setSession(context.Background(), "nobody", time.Minute, io.Discard)
+		err := setSession(context.Background(), "nobody", joinOnly(time.Minute), io.Discard)
 		var ec ExitCodeError
 		require.ErrorAs(t, err, &ec)
 		require.Equal(t, notFoundCode, ec.Code)
@@ -2237,14 +2242,14 @@ func Test_setSession_failures(t *testing.T) {
 		setupSessionRoots(t)
 		buildEndedAfterExit(t, "gone-2")
 		var out bytes.Buffer
-		require.NoError(t, setSession(context.Background(), "gone-2", time.Minute, &out))
+		require.NoError(t, setSession(context.Background(), "gone-2", joinOnly(time.Minute), &out))
 		require.Equal(t, "session gone-2 has already ended with status 3\n", out.String())
 	})
 	t.Run("a daemon that predates the RPC says so", func(t *testing.T) {
 		setupSessionRoots(t)
 		d := heldReady(t, "old-2")
 		serveStubAdmin(t, d.AdminSocket(), &api.GetSessionResponse{SessionId: "sid"})
-		err := setSession(context.Background(), "old-2", time.Minute, io.Discard)
+		err := setSession(context.Background(), "old-2", joinOnly(time.Minute), io.Discard)
 		require.ErrorContains(t, err, "older than 0.32.0")
 		require.ErrorContains(t, err, "start it again", "upgrading the CLI alone does not help, and the message says so")
 		var ec ExitCodeError
@@ -2256,7 +2261,7 @@ func Test_setSession_failures(t *testing.T) {
 		serveStubAdminWithSet(t, d.AdminSocket(), func(*api.SetJoinTimeoutRequest) (*api.SetJoinTimeoutResponse, error) {
 			return nil, status.Error(codes.FailedPrecondition, "this socket holds launch other")
 		})
-		err := setSession(context.Background(), "raced-2", time.Minute, io.Discard)
+		err := setSession(context.Background(), "raced-2", joinOnly(time.Minute), io.Discard)
 		require.ErrorContains(t, err, "has been replaced since it was read")
 	})
 	t.Run("a held ready session that does not answer was not changed", func(t *testing.T) {
@@ -2268,7 +2273,7 @@ func Test_setSession_failures(t *testing.T) {
 		setupSessionRoots(t)
 		heldReady(t, "mute-2")
 		var out bytes.Buffer
-		err := setSession(context.Background(), "mute-2", time.Minute, &out)
+		err := setSession(context.Background(), "mute-2", joinOnly(time.Minute), &out)
 		require.EqualError(t, err, fmt.Sprintf("session mute-2 isn't answering on its admin socket (pid %d); nothing was changed", os.Getpid()))
 		require.Empty(t, out.String(), "nothing may read as success")
 		var ec ExitCodeError
@@ -2279,7 +2284,7 @@ func Test_setSession_failures(t *testing.T) {
 		d := heldReady(t, "torn-2")
 		require.NoError(t, d.Update(func(r *sessiondir.Record) { r.Status = sessiondir.StatusEnding }))
 		var out bytes.Buffer
-		require.NoError(t, setSession(context.Background(), "torn-2", time.Minute, &out))
+		require.NoError(t, setSession(context.Background(), "torn-2", joinOnly(time.Minute), &out))
 		require.Equal(t, "session torn-2 is ending\n", out.String())
 	})
 	// Unavailable, and the re-read then finds the session ended, replaced or
@@ -2297,7 +2302,7 @@ func Test_setSession_failures(t *testing.T) {
 			return nil, status.Error(codes.Unavailable, "gone")
 		})
 		var out bytes.Buffer
-		require.NoError(t, setSession(context.Background(), "ended-2", time.Minute, &out))
+		require.NoError(t, setSession(context.Background(), "ended-2", joinOnly(time.Minute), &out))
 		require.Equal(t, "session ended-2 has already ended: no guest joined within the join timeout\n", out.String())
 	})
 	t.Run("replaced", func(t *testing.T) {
@@ -2317,7 +2322,7 @@ func Test_setSession_failures(t *testing.T) {
 			return nil, status.Error(codes.Unavailable, "gone")
 		})
 		var out bytes.Buffer
-		err := setSession(context.Background(), "replaced-2", time.Minute, &out)
+		err := setSession(context.Background(), "replaced-2", joinOnly(time.Minute), &out)
 		select {
 		case next := <-successor:
 			releaseAtEnd(t, next)
@@ -2335,7 +2340,7 @@ func Test_setSession_failures(t *testing.T) {
 			_ = os.Remove(d.RecordPath())
 			return nil, status.Error(codes.Unavailable, "gone")
 		})
-		err := setSession(context.Background(), "vanished-2", time.Minute, io.Discard)
+		err := setSession(context.Background(), "vanished-2", joinOnly(time.Minute), io.Discard)
 		var ec ExitCodeError
 		require.ErrorAs(t, err, &ec)
 		require.Equal(t, notFoundCode, ec.Code)
@@ -2346,7 +2351,7 @@ func Test_setSession_failures(t *testing.T) {
 		serveStubAdminWithSet(t, d.AdminSocket(), func(*api.SetJoinTimeoutRequest) (*api.SetJoinTimeoutResponse, error) {
 			return nil, status.Error(codes.DeadlineExceeded, "too slow")
 		})
-		err := setSession(context.Background(), "slow-2", time.Minute, io.Discard)
+		err := setSession(context.Background(), "slow-2", joinOnly(time.Minute), io.Discard)
 		require.EqualError(t, err, "couldn't confirm the change to session slow-2; it may still have taken effect. upterm session info slow-2 shows what it holds")
 	})
 	// The dial found the socket, so the request did leave: unlike a socket
@@ -2360,7 +2365,7 @@ func Test_setSession_failures(t *testing.T) {
 			return nil, status.Error(codes.Unavailable, "gone")
 		})
 		var out bytes.Buffer
-		err := setSession(context.Background(), "unavail-2", time.Minute, &out)
+		err := setSession(context.Background(), "unavail-2", joinOnly(time.Minute), &out)
 		require.EqualError(t, err, "couldn't confirm the change to session unavail-2; it may still have taken effect. upterm session info unavail-2 shows what it holds")
 		require.Empty(t, out.String(), "nothing may read as success")
 	})
@@ -2380,7 +2385,7 @@ func Test_setSession_failures(t *testing.T) {
 			}
 		}()
 		var out bytes.Buffer
-		err = setSession(context.Background(), "hangup-2", time.Minute, &out)
+		err = setSession(context.Background(), "hangup-2", joinOnly(time.Minute), &out)
 		require.EqualError(t, err, "couldn't confirm the change to session hangup-2; it may still have taken effect. upterm session info hangup-2 shows what it holds")
 		require.Empty(t, out.String(), "nothing may read as success")
 	})
@@ -2388,7 +2393,7 @@ func Test_setSession_failures(t *testing.T) {
 		setupSessionRoots(t)
 		d := claimSession(t, "early-2")
 		releaseAtEnd(t, d)
-		err := setSession(context.Background(), "early-2", time.Minute, io.Discard)
+		err := setSession(context.Background(), "early-2", joinOnly(time.Minute), io.Discard)
 		require.ErrorContains(t, err, "is still starting and its admin socket is not up yet")
 	})
 	t.Run("any other refusal is reported", func(t *testing.T) {
@@ -2397,7 +2402,7 @@ func Test_setSession_failures(t *testing.T) {
 		serveStubAdminWithSet(t, d.AdminSocket(), func(*api.SetJoinTimeoutRequest) (*api.SetJoinTimeoutResponse, error) {
 			return nil, status.Error(codes.Internal, "boom")
 		})
-		err := setSession(context.Background(), "odd-2", time.Minute, io.Discard)
+		err := setSession(context.Background(), "odd-2", joinOnly(time.Minute), io.Discard)
 		require.EqualError(t, err, "couldn't confirm the change to session odd-2; it may still have taken effect. upterm session info odd-2 shows what it holds",
 			"the daemon's own words are for --debug, not for a person")
 	})
@@ -3049,7 +3054,7 @@ func TestAnEndedSessionsSummaryKeepsItsReason(t *testing.T) {
 func TestSetToASessionThatCantBeReachedChangesNothing(t *testing.T) {
 	setupSessionRoots(t)
 	heldReady(t, "mute-5")
-	err := setSession(context.Background(), "mute-5", time.Minute, io.Discard)
+	err := setSession(context.Background(), "mute-5", joinOnly(time.Minute), io.Discard)
 	require.ErrorContains(t, err, "session mute-5 isn't answering on its admin socket")
 	require.ErrorContains(t, err, "nothing was changed")
 	require.NotContains(t, err.Error(), "rpc error")
@@ -3250,7 +3255,7 @@ func TestSetByIDChangesThatSession(t *testing.T) {
 	var set []string
 	stubSetOn(t, a, func(launch string) { set = append(set, launch) })
 	var out bytes.Buffer
-	require.NoError(t, setSession(context.Background(), "sid-1", 10*time.Minute, &out))
+	require.NoError(t, setSession(context.Background(), "sid-1", joinOnly(10*time.Minute), &out))
 	require.Equal(t, "session build: join timeout disabled\n", out.String())
 	require.Equal(t, []string{a.LaunchID()}, set, "the request names the launch the ID belongs to")
 }
@@ -3265,7 +3270,7 @@ func TestSetByIDNeverChangesTheSessionThatReusedTheName(t *testing.T) {
 		stubSetOn(t, b, func(launch string) { set = append(set, launch) })
 	}
 	t.Cleanup(func() { afterResolve = nil })
-	err := setSession(context.Background(), "sid-1", 10*time.Minute, io.Discard)
+	err := setSession(context.Background(), "sid-1", joinOnly(10*time.Minute), io.Discard)
 	require.EqualError(t, err, "session build (ID sid-1) has been replaced since it was read and was not changed; inspect it again with 'upterm session info build'")
 	require.Empty(t, set, "launch B's join timeout was never changed")
 }
@@ -3284,7 +3289,7 @@ func TestSetByIDReplacedAfterTheRequestLeftNamesTheID(t *testing.T) {
 			return nil, status.Error(codes.FailedPrecondition, "this socket holds launch other")
 		})
 		var out bytes.Buffer
-		require.EqualError(t, setSession(context.Background(), "sid-1", time.Minute, &out), want)
+		require.EqualError(t, setSession(context.Background(), "sid-1", joinOnly(time.Minute), &out), want)
 		require.Empty(t, out.String())
 	})
 	t.Run("the name is read again and another launch holds it", func(t *testing.T) {
@@ -3303,7 +3308,7 @@ func TestSetByIDReplacedAfterTheRequestLeftNamesTheID(t *testing.T) {
 			return nil, status.Error(codes.Unavailable, "gone")
 		})
 		var out bytes.Buffer
-		err := setSession(context.Background(), "sid-1", time.Minute, &out)
+		err := setSession(context.Background(), "sid-1", joinOnly(time.Minute), &out)
 		select {
 		case next := <-successor:
 			releaseAtEnd(t, next)
@@ -3331,7 +3336,7 @@ func TestStopAndSetByNameOfAReplacedSessionDoNotNameAnID(t *testing.T) {
 		serveStubAdminWithSet(t, a.AdminSocket(), func(*api.SetJoinTimeoutRequest) (*api.SetJoinTimeoutResponse, error) {
 			return nil, status.Error(codes.FailedPrecondition, "this socket holds launch other")
 		})
-		require.EqualError(t, setSession(context.Background(), "build", time.Minute, io.Discard),
+		require.EqualError(t, setSession(context.Background(), "build", joinOnly(time.Minute), io.Discard),
 			"session build has been replaced since it was read and was not changed; inspect it again with 'upterm session info build'")
 	})
 	t.Run("set, read again and another launch holds the name", func(t *testing.T) {
@@ -3349,7 +3354,7 @@ func TestStopAndSetByNameOfAReplacedSessionDoNotNameAnID(t *testing.T) {
 			}
 			return nil, status.Error(codes.Unavailable, "gone")
 		})
-		err := setSession(context.Background(), "build", time.Minute, io.Discard)
+		err := setSession(context.Background(), "build", joinOnly(time.Minute), io.Discard)
 		select {
 		case next := <-successor:
 			releaseAtEnd(t, next)
@@ -3370,7 +3375,7 @@ func TestStopAndSetByIDOfAnEndedSessionSayItEnded(t *testing.T) {
 	require.Equal(t, "session old has already ended with status 3\n", out.String())
 
 	out.Reset()
-	require.NoError(t, setSession(context.Background(), "sid-old", time.Minute, &out))
+	require.NoError(t, setSession(context.Background(), "sid-old", joinOnly(time.Minute), &out))
 	require.Equal(t, "session old has already ended with status 3\n", out.String())
 }
 
@@ -3572,7 +3577,7 @@ func TestAnIDOfARecordWithNoLaunchIDNeverFollowsTheNameToAReplacement(t *testing
 		replaceAfterResolve(t, func(b *sessiondir.Dir) {
 			stubSetOn(t, b, func(launch string) { set = append(set, launch) })
 		})
-		err := setSession(context.Background(), "sid-1", 10*time.Minute, io.Discard)
+		err := setSession(context.Background(), "sid-1", joinOnly(10*time.Minute), io.Discard)
 		require.EqualError(t, err, "session build (ID sid-1) has been replaced since it was read and was not changed; inspect it again with 'upterm session info build'")
 		require.Empty(t, set, "the replacement's join timeout was never changed")
 	})
@@ -3723,7 +3728,7 @@ func TestSetByIDOfARecordWithNoLaunchIDNamesTheIDWhenAReplacementWithNoneHoldsTh
 	})
 
 	var out bytes.Buffer
-	err := setSession(context.Background(), "sid-1", time.Minute, &out)
+	err := setSession(context.Background(), "sid-1", joinOnly(time.Minute), &out)
 	require.EqualError(t, err, "session build (ID sid-1) has been replaced since it was read and was not changed; inspect it again with 'upterm session info build'")
 	require.Empty(t, out.String())
 }
@@ -3749,5 +3754,60 @@ func TestWhatNeitherANameNorAnIDIsNotFoundAsBefore(t *testing.T) {
 		_, stderr, code := runCLI(t, tc.args...)
 		require.Equal(t, tc.code, code, "%v", tc.args)
 		require.Equal(t, tc.line, stderr, "%v", tc.args)
+	}
+}
+
+// The idle timeout and end time come from the record when the daemon isn't
+// asked, and from the daemon when it answers with them; a daemon from before
+// limits leaves the record's view standing.
+func TestSessionInfoCarriesTheLimits(t *testing.T) {
+	idleAt := time.Date(2026, 12, 4, 18, 0, 0, 0, time.UTC)
+	endAt := time.Date(2026, 12, 4, 18, 30, 0, 0, time.UTC)
+	info := infoFromRecord(&sessiondir.Record{Name: "l", IdleTimeout: 15 * time.Minute, IdleDeadline: idleAt, EndAt: endAt}, sessiondir.StatusReady)
+	require.Equal(t, "15m", info.IdleTimeout)
+	require.Equal(t, idleAt, info.IdleDeadline)
+	require.Equal(t, endAt, info.EndAt)
+
+	require.Equal(t, info, withLiveLimits(info, &api.GetSessionResponse{}), "an older daemon reports none")
+
+	live := withLiveLimits(info, &api.GetSessionResponse{Limits: &api.SessionLimits{EndAtUnixNano: endAt.Add(time.Hour).UnixNano()}})
+	require.Empty(t, live.IdleTimeout, "the daemon says the idle timeout is off")
+	require.True(t, live.IdleDeadline.IsZero())
+	require.Equal(t, endAt.Add(time.Hour), live.EndAt)
+
+	raw, err := json.Marshal(infoFromRecord(&sessiondir.Record{Name: "n"}, statusEnded))
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), "idleTimeout")
+	require.NotContains(t, string(raw), "idleDeadline")
+	require.NotContains(t, string(raw), "endAt")
+}
+
+// What `session set` says about a change to the idle timeout and end time.
+func TestPrintLimitsOutcome(t *testing.T) {
+	at := time.Date(2026, 12, 4, 18, 30, 0, 0, time.UTC)
+	limits := &api.SessionLimits{IdleTimeoutNanos: int64(15 * time.Minute), IdleDeadlineUnixNano: at.UnixNano(), EndAtUnixNano: at.UnixNano()}
+	for _, tc := range []struct {
+		name      string
+		idle, end api.SetSessionLimitsResponse_Outcome
+		want      string
+	}{
+		{"idle counting", api.SetSessionLimitsResponse_COUNTING, api.SetSessionLimitsResponse_UNCHANGED,
+			"session s ends at 2026-12-04T18:30:00Z unless someone connects (idle timeout 15m)\n"},
+		{"idle waiting", api.SetSessionLimitsResponse_WAITING, api.SetSessionLimitsResponse_UNCHANGED,
+			"session s: idle timeout 15m, counting once a guest has joined and nobody is connected\n"},
+		{"claimed", api.SetSessionLimitsResponse_DISABLED, api.SetSessionLimitsResponse_UNCHANGED,
+			"session s: idle timeout off; ending the session is yours to do (upterm session stop s)\n"},
+		{"end at", api.SetSessionLimitsResponse_UNCHANGED, api.SetSessionLimitsResponse_COUNTING,
+			"session s ends at 2026-12-04T18:30:00Z, whoever is connected\n"},
+		{"end cleared", api.SetSessionLimitsResponse_UNCHANGED, api.SetSessionLimitsResponse_DISABLED,
+			"session s: end time cleared\n"},
+		{"ending", api.SetSessionLimitsResponse_ENDING, api.SetSessionLimitsResponse_ENDING,
+			"session s is ending\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			require.NoError(t, printLimitsOutcome(&out, "s", &api.SetSessionLimitsResponse{Idle: tc.idle, EndAt: tc.end, Limits: limits}))
+			require.Equal(t, tc.want, out.String())
+		})
 	}
 }
