@@ -257,6 +257,28 @@ upterm attach build-shell
 
 Type `~.` at the start of a line to detach; the session keeps running, and `upterm attach` again picks up where the screen left off. On Unix, `~^Z` suspends the terminal instead — `fg` resumes it. `--escape-char none` sends every keystroke to the session. A session's own terminal counts as a client too: `session info` lists it as `host`, guests as `guest`, and a guest connection's forwards (see [Local TCP Forwarding](#local-tcp-forwarding)) as `jump`. In its JSON, `guestCount` counts currently connected guests (including jumps, excluding host terminals); scripts asking whether a terminal or SFTP guest has ever joined should use `firstGuestJoinedAt`.
 
+### Session Limits
+
+The join timeout ends a session nobody joined. A session somebody joined runs until its command exits or someone stops it. A guest that does its work and leaves without ending the session (typically a program, such as an agent running commands with `--allow-exec`) leaves it running. Two more limits cover that, and a CI job's own time limit:
+
+```console
+# End the session once a guest has joined and then nobody has been connected for 15 minutes:
+upterm host --idle-timeout 15m
+# End it at a fixed time, whoever is connected (RFC 3339):
+upterm host --end-at 2026-12-04T18:30:00Z
+```
+
+- **`--idle-timeout`**:
+  - **When it counts:** only once a guest has joined, and only while nobody is connected. Connected means a terminal, an SFTP transfer, a guest's command while it runs, a forward, or your own terminal.
+  - **When it fires:** the session ends with reason `idle_timeout` and exit 0, as for a join timeout.
+  - **Claiming the session:** `upterm session set NAME --idle-timeout 0` turns it off for good. Whoever runs that is claiming the session: ending it is then theirs to do, with `upterm session stop NAME`. A guest can do it from inside the session with `upterm session set "$UPTERM_SESSION_NAME" --idle-timeout 0`.
+- **`--end-at`**:
+  - **When it fires:** at that time, whoever is connected. The session ends with reason `deadline`, and connected guests are told 1, as for a stop.
+  - **Changing it:** `upterm session set NAME --end-at TIME` replaces it, and `--end-at ''` clears it. A time already past is refused.
+  - **Typical use:** ending the session before a CI job's own time limit would end it less gracefully, early enough to leave the job time for its cleanup.
+
+`session info` shows both (`idleTimeout`, `idleDeadline`, `endAt` in the JSON).
+
 ### Reconnecting
 
 If the host's connection to the server drops — a Wi-Fi switch, a laptop

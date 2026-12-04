@@ -116,6 +116,8 @@ var (
 	flagDetach                  bool
 	flagHostOutput              string
 	flagJoinTimeout             time.Duration
+	flagIdleTimeout             time.Duration
+	flagEndAt                   string
 	// flagHostEscapeChar carries its flag's default here as well as in the
 	// registration below, so parseEscapeChar has a value to accept when the
 	// var is read without hostCmd having run — which is every unit test that
@@ -239,14 +241,17 @@ reports the command's status.`,
 	cmd.PersistentFlags().StringVar(&flagTerm, "term", "", "Set TERM for the hosted command. Defaults to the inherited TERM, or "+defaultTerm+" when TERM is unset or "+dumbTerm+".")
 	cmd.PersistentFlags().StringVar(&flagName, "name", "", "Name the session, for upterm attach and the session commands to find it by. Defaults to the command's name and four hex digits, e.g. bash-1f3a.")
 	cmd.PersistentFlags().DurationVar(&flagJoinTimeout, "join-timeout", 0, "End the session if no guest has joined within this long (e.g. 10m). 0 waits forever. A guest who joins disarms it permanently, so a guest who joins and then leaves does not re-arm it. Change it later with 'upterm session set NAME --join-timeout'.")
+	cmd.PersistentFlags().DurationVar(&flagIdleTimeout, "idle-timeout", 0, "Once a guest has joined, end the session when nobody -- a terminal, a transfer, a guest's command while it runs, a forward, or your own terminal -- has been connected this long (e.g. 15m). 0 sets none. 'upterm session set NAME --idle-timeout 0' turns it off later, claiming the session.")
+	cmd.PersistentFlags().StringVar(&flagEndAt, "end-at", "", "End the session at this time (RFC 3339, e.g. 2026-12-04T18:30:00Z), whoever is connected, as before a CI job's own time limit. Change it later with 'upterm session set NAME --end-at'.")
 	cmd.PersistentFlags().BoolVar(&flagDetach, "detach", false, "Start the session in the background and exit once it is running. Requires --accept. Attach a terminal later with 'upterm attach NAME'; stop it with 'upterm session stop NAME'.")
 	cmd.PersistentFlags().StringVarP(&flagHostOutput, "output", "o", "", "With --detach, print the started session as JSON: a superset of the fields 'upterm session info NAME -o json' reports at launch, with sshCommand and joinCommand present even when its status says guests can't join.")
 	_ = cmd.RegisterFlagCompletionFunc("output", completeValues("json"))
 	cmd.PersistentFlags().StringVar(&flagHostEscapeChar, "escape-char", "~", escapeCharHelp)
 
-	// One run's choices, not standing configuration. --join-timeout stays
-	// bound to env and config: CI sets it there.
-	perRun(cmd.PersistentFlags(), "name", "detach", "output")
+	// One run's choices, not standing configuration. --join-timeout and
+	// --idle-timeout stay bound to env and config: CI sets them there. An end
+	// time is a moment, so it is one run's.
+	perRun(cmd.PersistentFlags(), "name", "detach", "output", "end-at")
 
 	// The provider list comes from host.ProviderList so --help, the generated
 	// docs and the parser's own error messages cannot disagree about which
@@ -412,6 +417,30 @@ func validateJoinTimeout(d time.Duration) error {
 	return nil
 }
 
+// validateIdleTimeout is host's and session set's check of --idle-timeout.
+func validateIdleTimeout(d time.Duration) error {
+	if d < 0 {
+		return errors.New("--idle-timeout cannot be negative; use 0 for none")
+	}
+	return nil
+}
+
+// parseEndAt reads --end-at: an RFC 3339 time after now, or "" for none (the
+// zero time).
+func parseEndAt(s string, now time.Time) (time.Time, error) {
+	if s == "" {
+		return time.Time{}, nil
+	}
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("--end-at must be an RFC 3339 time such as 2026-12-04T18:30:00Z, got %q", s)
+	}
+	if !t.After(now) {
+		return time.Time{}, fmt.Errorf("--end-at %s has already passed", t.UTC().Format(time.RFC3339))
+	}
+	return t.UTC(), nil
+}
+
 func validateReadOnlyForwarding(readOnly, forwarding bool) error {
 	if readOnly && forwarding {
 		return errors.New("--read-only and --allow-local-tcp-forwarding cannot be used together: a read-only session must not permit network pivoting through the host")
@@ -503,6 +532,12 @@ func validateShareRequiredFlags(c *cobra.Command, args []string) error {
 	if err := validateJoinTimeout(flagJoinTimeout); err != nil {
 		result = multierror.Append(result, err)
 	}
+	if err := validateIdleTimeout(flagIdleTimeout); err != nil {
+		result = multierror.Append(result, err)
+	}
+	if _, err := parseEndAt(flagEndAt, time.Now()); err != nil {
+		result = multierror.Append(result, err)
+	}
 
 	if err := validateReadOnlyForwarding(flagReadOnly, flagAllowLocalTCPForwarding); err != nil {
 		result = multierror.Append(result, err)
@@ -570,6 +605,8 @@ func confirmationTerminalError(accept bool, stdin, stdout *os.File) error {
 // answer.
 type hostOptions struct {
 	joinTimeout  time.Duration
+	idleTimeout  time.Duration
+	endAt        time.Time
 	command      []string
 	forceCommand []string
 	proxyURL     *url.URL
@@ -586,6 +623,10 @@ func parseHostOptions(args []string) (hostOptions, error) {
 		return opts, err
 	}
 	opts.joinTimeout = flagJoinTimeout
+	opts.idleTimeout = flagIdleTimeout
+	if opts.endAt, err = parseEndAt(flagEndAt, time.Now()); err != nil {
+		return opts, err
+	}
 	opts.command = args
 	if len(opts.command) == 0 {
 		if opts.command, err = shlex.Split(getDefaultShell()); err != nil {

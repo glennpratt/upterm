@@ -57,6 +57,10 @@ func endedFromResult(res attach.Result) ended {
 		return ended{Reason: sessiondir.ReasonCanceled}
 	case attach.CauseJoinTimeout:
 		return ended{Reason: sessiondir.ReasonJoinTimeout}
+	case attach.CauseIdleTimeout:
+		return ended{Reason: sessiondir.ReasonIdleTimeout}
+	case attach.CauseDeadline:
+		return ended{Reason: sessiondir.ReasonDeadline}
 	case attach.CauseUnknown:
 		return ended{Reason: sessiondir.ReasonUnknown}
 	}
@@ -76,6 +80,8 @@ const (
 	outcomeStopped
 	outcomeSignaled
 	outcomeJoinTimeout
+	outcomeIdleTimeout
+	outcomeDeadline
 	outcomeStartupFailed
 )
 
@@ -93,6 +99,10 @@ func (e ended) outcome() outcome {
 		}
 	case sessiondir.ReasonJoinTimeout:
 		return outcomeJoinTimeout
+	case sessiondir.ReasonIdleTimeout:
+		return outcomeIdleTimeout
+	case sessiondir.ReasonDeadline:
+		return outcomeDeadline
 	case sessiondir.ReasonStartupFailed:
 		return outcomeStartupFailed
 	}
@@ -137,6 +147,10 @@ func waitLine(subject string, e ended) string {
 		how = "ended by signal " + e.signal()
 	case outcomeJoinTimeout:
 		how = "ended: no guest joined within the join timeout"
+	case outcomeIdleTimeout:
+		how = "ended: nobody was connected within the idle timeout"
+	case outcomeDeadline:
+		how = "ended: it reached its end time"
 	case outcomeStartupFailed:
 		how = e.failedToStart()
 	default:
@@ -172,6 +186,10 @@ func alreadyEnded(e ended) string {
 		return "has already ended by signal " + e.signal()
 	case outcomeJoinTimeout:
 		return "has already ended: no guest joined within the join timeout"
+	case outcomeIdleTimeout:
+		return "has already ended: nobody was connected within the idle timeout"
+	case outcomeDeadline:
+		return "has already ended: it reached its end time"
 	case outcomeStartupFailed:
 		return e.failedToStart()
 	}
@@ -198,8 +216,10 @@ func endLine(e ended, attach bool) string {
 		return "upterm: the session was stopped"
 	case outcomeSignaled:
 		return "upterm: the session ended by signal " + e.signal()
-	case outcomeJoinTimeout:
+	case outcomeJoinTimeout, outcomeIdleTimeout:
 		return ""
+	case outcomeDeadline:
+		return "upterm: the session reached its end time"
 	}
 	return "upterm: the session ended for a reason upterm didn't record"
 }

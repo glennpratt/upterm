@@ -18,6 +18,7 @@ import (
 func isShutdown(err error) bool {
 	var sig internal.ShutdownSignal
 	return errors.Is(err, errSessionStopped) || errors.As(err, &sig) || errors.Is(err, errJoinTimeout) ||
+		errors.Is(err, errIdleTimeout) || errors.Is(err, errDeadline) ||
 		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
@@ -53,6 +54,10 @@ func classifyRun(err error, res internal.CommandResult, abandonedBeforeStart boo
 	case errors.Is(err, errJoinTimeout):
 		// The group winner alone identifies why teardown happened.
 		return runOutcome{reason: sessiondir.ReasonJoinTimeout}
+	case errors.Is(err, errIdleTimeout):
+		return runOutcome{reason: sessiondir.ReasonIdleTimeout}
+	case errors.Is(err, errDeadline):
+		return runOutcome{reason: sessiondir.ReasonDeadline}
 	case errors.Is(err, errSessionStopped):
 		return runOutcome{reason: sessiondir.ReasonStopped}
 	case errors.As(err, &hostSignal):

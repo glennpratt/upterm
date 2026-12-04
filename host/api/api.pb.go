@@ -79,6 +79,64 @@ func (SetJoinTimeoutResponse_Outcome) EnumDescriptor() ([]byte, []int) {
 	return file_api_proto_rawDescGZIP(), []int{4, 0}
 }
 
+type SetSessionLimitsResponse_Outcome int32
+
+const (
+	SetSessionLimitsResponse_OUTCOME_UNSPECIFIED SetSessionLimitsResponse_Outcome = 0
+	SetSessionLimitsResponse_UNCHANGED           SetSessionLimitsResponse_Outcome = 1 // the request didn't name this limit
+	SetSessionLimitsResponse_COUNTING            SetSessionLimitsResponse_Outcome = 2 // limits says when it fires
+	SetSessionLimitsResponse_WAITING             SetSessionLimitsResponse_Outcome = 3 // idle only: counts once a guest has joined and everyone has gone
+	SetSessionLimitsResponse_DISABLED            SetSessionLimitsResponse_Outcome = 4
+	SetSessionLimitsResponse_ENDING              SetSessionLimitsResponse_Outcome = 5 // a limit already fired, or the session is tearing down
+)
+
+// Enum value maps for SetSessionLimitsResponse_Outcome.
+var (
+	SetSessionLimitsResponse_Outcome_name = map[int32]string{
+		0: "OUTCOME_UNSPECIFIED",
+		1: "UNCHANGED",
+		2: "COUNTING",
+		3: "WAITING",
+		4: "DISABLED",
+		5: "ENDING",
+	}
+	SetSessionLimitsResponse_Outcome_value = map[string]int32{
+		"OUTCOME_UNSPECIFIED": 0,
+		"UNCHANGED":           1,
+		"COUNTING":            2,
+		"WAITING":             3,
+		"DISABLED":            4,
+		"ENDING":              5,
+	}
+)
+
+func (x SetSessionLimitsResponse_Outcome) Enum() *SetSessionLimitsResponse_Outcome {
+	p := new(SetSessionLimitsResponse_Outcome)
+	*p = x
+	return p
+}
+
+func (x SetSessionLimitsResponse_Outcome) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SetSessionLimitsResponse_Outcome) Descriptor() protoreflect.EnumDescriptor {
+	return file_api_proto_enumTypes[1].Descriptor()
+}
+
+func (SetSessionLimitsResponse_Outcome) Type() protoreflect.EnumType {
+	return &file_api_proto_enumTypes[1]
+}
+
+func (x SetSessionLimitsResponse_Outcome) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SetSessionLimitsResponse_Outcome.Descriptor instead.
+func (SetSessionLimitsResponse_Outcome) EnumDescriptor() ([]byte, []int) {
+	return file_api_proto_rawDescGZIP(), []int{7, 0}
+}
+
 type Client_Kind int32
 
 const (
@@ -116,11 +174,11 @@ func (x Client_Kind) String() string {
 }
 
 func (Client_Kind) Descriptor() protoreflect.EnumDescriptor {
-	return file_api_proto_enumTypes[1].Descriptor()
+	return file_api_proto_enumTypes[2].Descriptor()
 }
 
 func (Client_Kind) Type() protoreflect.EnumType {
-	return &file_api_proto_enumTypes[1]
+	return &file_api_proto_enumTypes[2]
 }
 
 func (x Client_Kind) Number() protoreflect.EnumNumber {
@@ -129,7 +187,7 @@ func (x Client_Kind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Client_Kind.Descriptor instead.
 func (Client_Kind) EnumDescriptor() ([]byte, []int) {
-	return file_api_proto_rawDescGZIP(), []int{8, 0}
+	return file_api_proto_rawDescGZIP(), []int{11, 0}
 }
 
 type Identifier_Type int32
@@ -162,11 +220,11 @@ func (x Identifier_Type) String() string {
 }
 
 func (Identifier_Type) Descriptor() protoreflect.EnumDescriptor {
-	return file_api_proto_enumTypes[2].Descriptor()
+	return file_api_proto_enumTypes[3].Descriptor()
 }
 
 func (Identifier_Type) Type() protoreflect.EnumType {
-	return &file_api_proto_enumTypes[2]
+	return &file_api_proto_enumTypes[3]
 }
 
 func (x Identifier_Type) Number() protoreflect.EnumNumber {
@@ -175,7 +233,7 @@ func (x Identifier_Type) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Identifier_Type.Descriptor instead.
 func (Identifier_Type) EnumDescriptor() ([]byte, []int) {
-	return file_api_proto_rawDescGZIP(), []int{9, 0}
+	return file_api_proto_rawDescGZIP(), []int{12, 0}
 }
 
 type GetSessionRequest struct {
@@ -472,6 +530,198 @@ func (x *JoinState) GetFirstGuestJoinedUnixNano() int64 {
 	return 0
 }
 
+// SetSessionLimitsRequest changes the session's idle timeout, its end time, or
+// both. A field left unset is left as it is.
+type SetSessionLimitsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// launch_id binds the request to the launch the caller read, for the reason
+	// StopSessionRequest's does.
+	LaunchId string `protobuf:"bytes,1,opt,name=launch_id,json=launchId,proto3" json:"launch_id,omitempty"`
+	// idle_timeout_nanos replaces the idle timeout: how long the session lasts
+	// with nobody connected and no guest's command running, once a guest has
+	// joined. Zero turns it off for good -- the caller is claiming the session,
+	// and ending it is now theirs to do.
+	IdleTimeoutNanos *int64 `protobuf:"varint,2,opt,name=idle_timeout_nanos,json=idleTimeoutNanos,proto3,oneof" json:"idle_timeout_nanos,omitempty"`
+	// end_at_unix_nano replaces the time the session ends at, whoever is
+	// connected; zero clears it. A time already past ends the session at once.
+	EndAtUnixNano *int64 `protobuf:"varint,3,opt,name=end_at_unix_nano,json=endAtUnixNano,proto3,oneof" json:"end_at_unix_nano,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetSessionLimitsRequest) Reset() {
+	*x = SetSessionLimitsRequest{}
+	mi := &file_api_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetSessionLimitsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetSessionLimitsRequest) ProtoMessage() {}
+
+func (x *SetSessionLimitsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetSessionLimitsRequest.ProtoReflect.Descriptor instead.
+func (*SetSessionLimitsRequest) Descriptor() ([]byte, []int) {
+	return file_api_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *SetSessionLimitsRequest) GetLaunchId() string {
+	if x != nil {
+		return x.LaunchId
+	}
+	return ""
+}
+
+func (x *SetSessionLimitsRequest) GetIdleTimeoutNanos() int64 {
+	if x != nil && x.IdleTimeoutNanos != nil {
+		return *x.IdleTimeoutNanos
+	}
+	return 0
+}
+
+func (x *SetSessionLimitsRequest) GetEndAtUnixNano() int64 {
+	if x != nil && x.EndAtUnixNano != nil {
+		return *x.EndAtUnixNano
+	}
+	return 0
+}
+
+type SetSessionLimitsResponse struct {
+	state         protoimpl.MessageState           `protogen:"open.v1"`
+	Idle          SetSessionLimitsResponse_Outcome `protobuf:"varint,1,opt,name=idle,proto3,enum=api.SetSessionLimitsResponse_Outcome" json:"idle,omitempty"`
+	EndAt         SetSessionLimitsResponse_Outcome `protobuf:"varint,2,opt,name=end_at,json=endAt,proto3,enum=api.SetSessionLimitsResponse_Outcome" json:"end_at,omitempty"`
+	Limits        *SessionLimits                   `protobuf:"bytes,3,opt,name=limits,proto3" json:"limits,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetSessionLimitsResponse) Reset() {
+	*x = SetSessionLimitsResponse{}
+	mi := &file_api_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetSessionLimitsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetSessionLimitsResponse) ProtoMessage() {}
+
+func (x *SetSessionLimitsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetSessionLimitsResponse.ProtoReflect.Descriptor instead.
+func (*SetSessionLimitsResponse) Descriptor() ([]byte, []int) {
+	return file_api_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *SetSessionLimitsResponse) GetIdle() SetSessionLimitsResponse_Outcome {
+	if x != nil {
+		return x.Idle
+	}
+	return SetSessionLimitsResponse_OUTCOME_UNSPECIFIED
+}
+
+func (x *SetSessionLimitsResponse) GetEndAt() SetSessionLimitsResponse_Outcome {
+	if x != nil {
+		return x.EndAt
+	}
+	return SetSessionLimitsResponse_OUTCOME_UNSPECIFIED
+}
+
+func (x *SetSessionLimitsResponse) GetLimits() *SessionLimits {
+	if x != nil {
+		return x.Limits
+	}
+	return nil
+}
+
+// SessionLimits is a session's idle timeout and end time. A zero field is
+// absent.
+type SessionLimits struct {
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	IdleTimeoutNanos     int64                  `protobuf:"varint,1,opt,name=idle_timeout_nanos,json=idleTimeoutNanos,proto3" json:"idle_timeout_nanos,omitempty"`               // set and not turned off
+	IdleDeadlineUnixNano int64                  `protobuf:"varint,2,opt,name=idle_deadline_unix_nano,json=idleDeadlineUnixNano,proto3" json:"idle_deadline_unix_nano,omitempty"` // counting: nobody is connected, and this is when it fires
+	EndAtUnixNano        int64                  `protobuf:"varint,3,opt,name=end_at_unix_nano,json=endAtUnixNano,proto3" json:"end_at_unix_nano,omitempty"`                      // the session ends at this time, whoever is connected
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *SessionLimits) Reset() {
+	*x = SessionLimits{}
+	mi := &file_api_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionLimits) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionLimits) ProtoMessage() {}
+
+func (x *SessionLimits) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionLimits.ProtoReflect.Descriptor instead.
+func (*SessionLimits) Descriptor() ([]byte, []int) {
+	return file_api_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *SessionLimits) GetIdleTimeoutNanos() int64 {
+	if x != nil {
+		return x.IdleTimeoutNanos
+	}
+	return 0
+}
+
+func (x *SessionLimits) GetIdleDeadlineUnixNano() int64 {
+	if x != nil {
+		return x.IdleDeadlineUnixNano
+	}
+	return 0
+}
+
+func (x *SessionLimits) GetEndAtUnixNano() int64 {
+	if x != nil {
+		return x.EndAtUnixNano
+	}
+	return 0
+}
+
 type GetSessionResponse struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	SessionId        string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
@@ -495,24 +745,25 @@ type GetSessionResponse struct {
 	Open bool `protobuf:"varint,12,opt,name=open,proto3" json:"open,omitempty"`
 	// The fields below are each optional: a daemon from before one leaves it
 	// unset, and a reader must treat unset as unknown, never as false or empty.
-	Name                         *string `protobuf:"bytes,13,opt,name=name,proto3,oneof" json:"name,omitempty"`                                                                       // the session's name
-	Status                       *string `protobuf:"bytes,14,opt,name=status,proto3,oneof" json:"status,omitempty"`                                                                   // starting, ready, reconnecting, disconnected, ending
-	Reconnect                    *string `protobuf:"bytes,15,opt,name=reconnect,proto3,oneof" json:"reconnect,omitempty"`                                                             // supported, unsupported
-	TunnelReason                 *string `protobuf:"bytes,16,opt,name=tunnel_reason,json=tunnelReason,proto3,oneof" json:"tunnel_reason,omitempty"`                                   // why the tunnel is down, one of sessiondir's TunnelReason values; empty when it is up
-	TunnelLostAtUnixNano         *int64  `protobuf:"varint,17,opt,name=tunnel_lost_at_unix_nano,json=tunnelLostAtUnixNano,proto3,oneof" json:"tunnel_lost_at_unix_nano,omitempty"`    // UTC; unset when the tunnel is up
-	NextAttemptAtUnixNano        *int64  `protobuf:"varint,18,opt,name=next_attempt_at_unix_nano,json=nextAttemptAtUnixNano,proto3,oneof" json:"next_attempt_at_unix_nano,omitempty"` // UTC; unset when no attempt is scheduled
-	StartConfirmed               *bool   `protobuf:"varint,19,opt,name=start_confirmed,json=startConfirmed,proto3,oneof" json:"start_confirmed,omitempty"`                            // the host answered the start prompt, rather than passing --accept
-	ReadOnly                     *bool   `protobuf:"varint,20,opt,name=read_only,json=readOnly,proto3,oneof" json:"read_only,omitempty"`
-	FileTransfer                 *string `protobuf:"bytes,21,opt,name=file_transfer,json=fileTransfer,proto3,oneof" json:"file_transfer,omitempty"`                                                      // off, downloads, all
-	FileTransferApprovalRequired *bool   `protobuf:"varint,22,opt,name=file_transfer_approval_required,json=fileTransferApprovalRequired,proto3,oneof" json:"file_transfer_approval_required,omitempty"` // each guest file transfer waits for the host's dialog
-	LocalForwarding              *bool   `protobuf:"varint,23,opt,name=local_forwarding,json=localForwarding,proto3,oneof" json:"local_forwarding,omitempty"`
+	Name                         *string        `protobuf:"bytes,13,opt,name=name,proto3,oneof" json:"name,omitempty"`                                                                       // the session's name
+	Status                       *string        `protobuf:"bytes,14,opt,name=status,proto3,oneof" json:"status,omitempty"`                                                                   // starting, ready, reconnecting, disconnected, ending
+	Reconnect                    *string        `protobuf:"bytes,15,opt,name=reconnect,proto3,oneof" json:"reconnect,omitempty"`                                                             // supported, unsupported
+	TunnelReason                 *string        `protobuf:"bytes,16,opt,name=tunnel_reason,json=tunnelReason,proto3,oneof" json:"tunnel_reason,omitempty"`                                   // why the tunnel is down, one of sessiondir's TunnelReason values; empty when it is up
+	TunnelLostAtUnixNano         *int64         `protobuf:"varint,17,opt,name=tunnel_lost_at_unix_nano,json=tunnelLostAtUnixNano,proto3,oneof" json:"tunnel_lost_at_unix_nano,omitempty"`    // UTC; unset when the tunnel is up
+	NextAttemptAtUnixNano        *int64         `protobuf:"varint,18,opt,name=next_attempt_at_unix_nano,json=nextAttemptAtUnixNano,proto3,oneof" json:"next_attempt_at_unix_nano,omitempty"` // UTC; unset when no attempt is scheduled
+	StartConfirmed               *bool          `protobuf:"varint,19,opt,name=start_confirmed,json=startConfirmed,proto3,oneof" json:"start_confirmed,omitempty"`                            // the host answered the start prompt, rather than passing --accept
+	ReadOnly                     *bool          `protobuf:"varint,20,opt,name=read_only,json=readOnly,proto3,oneof" json:"read_only,omitempty"`
+	FileTransfer                 *string        `protobuf:"bytes,21,opt,name=file_transfer,json=fileTransfer,proto3,oneof" json:"file_transfer,omitempty"`                                                      // off, downloads, all
+	FileTransferApprovalRequired *bool          `protobuf:"varint,22,opt,name=file_transfer_approval_required,json=fileTransferApprovalRequired,proto3,oneof" json:"file_transfer_approval_required,omitempty"` // each guest file transfer waits for the host's dialog
+	LocalForwarding              *bool          `protobuf:"varint,23,opt,name=local_forwarding,json=localForwarding,proto3,oneof" json:"local_forwarding,omitempty"`
+	Limits                       *SessionLimits `protobuf:"bytes,24,opt,name=limits,proto3" json:"limits,omitempty"` // the idle timeout and end time as the daemon holds them; unset from daemons before this field
 	unknownFields                protoimpl.UnknownFields
 	sizeCache                    protoimpl.SizeCache
 }
 
 func (x *GetSessionResponse) Reset() {
 	*x = GetSessionResponse{}
-	mi := &file_api_proto_msgTypes[6]
+	mi := &file_api_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -524,7 +775,7 @@ func (x *GetSessionResponse) String() string {
 func (*GetSessionResponse) ProtoMessage() {}
 
 func (x *GetSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_msgTypes[6]
+	mi := &file_api_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -537,7 +788,7 @@ func (x *GetSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSessionResponse.ProtoReflect.Descriptor instead.
 func (*GetSessionResponse) Descriptor() ([]byte, []int) {
-	return file_api_proto_rawDescGZIP(), []int{6}
+	return file_api_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *GetSessionResponse) GetSessionId() string {
@@ -701,6 +952,13 @@ func (x *GetSessionResponse) GetLocalForwarding() bool {
 	return false
 }
 
+func (x *GetSessionResponse) GetLimits() *SessionLimits {
+	if x != nil {
+		return x.Limits
+	}
+	return nil
+}
+
 type AuthorizedKey struct {
 	state                 protoimpl.MessageState `protogen:"open.v1"`
 	PublicKeyFingerprints []string               `protobuf:"bytes,1,rep,name=public_key_fingerprints,json=publicKeyFingerprints,proto3" json:"public_key_fingerprints,omitempty"`
@@ -711,7 +969,7 @@ type AuthorizedKey struct {
 
 func (x *AuthorizedKey) Reset() {
 	*x = AuthorizedKey{}
-	mi := &file_api_proto_msgTypes[7]
+	mi := &file_api_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -723,7 +981,7 @@ func (x *AuthorizedKey) String() string {
 func (*AuthorizedKey) ProtoMessage() {}
 
 func (x *AuthorizedKey) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_msgTypes[7]
+	mi := &file_api_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -736,7 +994,7 @@ func (x *AuthorizedKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthorizedKey.ProtoReflect.Descriptor instead.
 func (*AuthorizedKey) Descriptor() ([]byte, []int) {
-	return file_api_proto_rawDescGZIP(), []int{7}
+	return file_api_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *AuthorizedKey) GetPublicKeyFingerprints() []string {
@@ -774,7 +1032,7 @@ type Client struct {
 
 func (x *Client) Reset() {
 	*x = Client{}
-	mi := &file_api_proto_msgTypes[8]
+	mi := &file_api_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -786,7 +1044,7 @@ func (x *Client) String() string {
 func (*Client) ProtoMessage() {}
 
 func (x *Client) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_msgTypes[8]
+	mi := &file_api_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -799,7 +1057,7 @@ func (x *Client) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Client.ProtoReflect.Descriptor instead.
 func (*Client) Descriptor() ([]byte, []int) {
-	return file_api_proto_rawDescGZIP(), []int{8}
+	return file_api_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Client) GetId() string {
@@ -862,7 +1120,7 @@ type Identifier struct {
 
 func (x *Identifier) Reset() {
 	*x = Identifier{}
-	mi := &file_api_proto_msgTypes[9]
+	mi := &file_api_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -874,7 +1132,7 @@ func (x *Identifier) String() string {
 func (*Identifier) ProtoMessage() {}
 
 func (x *Identifier) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_msgTypes[9]
+	mi := &file_api_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -887,7 +1145,7 @@ func (x *Identifier) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Identifier.ProtoReflect.Descriptor instead.
 func (*Identifier) Descriptor() ([]byte, []int) {
-	return file_api_proto_rawDescGZIP(), []int{9}
+	return file_api_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Identifier) GetId() string {
@@ -937,7 +1195,29 @@ const file_api_proto_rawDesc = "" +
 	"\tJoinState\x12#\n" +
 	"\rtimeout_nanos\x18\x01 \x01(\x03R\ftimeoutNanos\x12,\n" +
 	"\x12deadline_unix_nano\x18\x02 \x01(\x03R\x10deadlineUnixNano\x12>\n" +
-	"\x1cfirst_guest_joined_unix_nano\x18\x03 \x01(\x03R\x18firstGuestJoinedUnixNano\"\x8b\t\n" +
+	"\x1cfirst_guest_joined_unix_nano\x18\x03 \x01(\x03R\x18firstGuestJoinedUnixNano\"\xc3\x01\n" +
+	"\x17SetSessionLimitsRequest\x12\x1b\n" +
+	"\tlaunch_id\x18\x01 \x01(\tR\blaunchId\x121\n" +
+	"\x12idle_timeout_nanos\x18\x02 \x01(\x03H\x00R\x10idleTimeoutNanos\x88\x01\x01\x12,\n" +
+	"\x10end_at_unix_nano\x18\x03 \x01(\x03H\x01R\rendAtUnixNano\x88\x01\x01B\x15\n" +
+	"\x13_idle_timeout_nanosB\x13\n" +
+	"\x11_end_at_unix_nano\"\xa7\x02\n" +
+	"\x18SetSessionLimitsResponse\x129\n" +
+	"\x04idle\x18\x01 \x01(\x0e2%.api.SetSessionLimitsResponse.OutcomeR\x04idle\x12<\n" +
+	"\x06end_at\x18\x02 \x01(\x0e2%.api.SetSessionLimitsResponse.OutcomeR\x05endAt\x12*\n" +
+	"\x06limits\x18\x03 \x01(\v2\x12.api.SessionLimitsR\x06limits\"f\n" +
+	"\aOutcome\x12\x17\n" +
+	"\x13OUTCOME_UNSPECIFIED\x10\x00\x12\r\n" +
+	"\tUNCHANGED\x10\x01\x12\f\n" +
+	"\bCOUNTING\x10\x02\x12\v\n" +
+	"\aWAITING\x10\x03\x12\f\n" +
+	"\bDISABLED\x10\x04\x12\n" +
+	"\n" +
+	"\x06ENDING\x10\x05\"\x9d\x01\n" +
+	"\rSessionLimits\x12,\n" +
+	"\x12idle_timeout_nanos\x18\x01 \x01(\x03R\x10idleTimeoutNanos\x125\n" +
+	"\x17idle_deadline_unix_nano\x18\x02 \x01(\x03R\x14idleDeadlineUnixNano\x12'\n" +
+	"\x10end_at_unix_nano\x18\x03 \x01(\x03R\rendAtUnixNano\"\xb7\t\n" +
 	"\x12GetSessionResponse\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x18\n" +
@@ -965,7 +1245,8 @@ const file_api_proto_rawDesc = "" +
 	"\rfile_transfer\x18\x15 \x01(\tH\bR\ffileTransfer\x88\x01\x01\x12J\n" +
 	"\x1ffile_transfer_approval_required\x18\x16 \x01(\bH\tR\x1cfileTransferApprovalRequired\x88\x01\x01\x12.\n" +
 	"\x10local_forwarding\x18\x17 \x01(\bH\n" +
-	"R\x0flocalForwarding\x88\x01\x01B\a\n" +
+	"R\x0flocalForwarding\x88\x01\x01\x12*\n" +
+	"\x06limits\x18\x18 \x01(\v2\x12.api.SessionLimitsR\x06limitsB\a\n" +
 	"\x05_nameB\t\n" +
 	"\a_statusB\f\n" +
 	"\n" +
@@ -1002,12 +1283,13 @@ const file_api_proto_rawDesc = "" +
 	"\x04Type\x12\b\n" +
 	"\x04HOST\x10\x00\x12\n" +
 	"\n" +
-	"\x06CLIENT\x10\x012\xe0\x01\n" +
+	"\x06CLIENT\x10\x012\xb3\x02\n" +
 	"\fAdminService\x12?\n" +
 	"\n" +
 	"GetSession\x12\x16.api.GetSessionRequest\x1a\x17.api.GetSessionResponse\"\x00\x12B\n" +
 	"\vStopSession\x12\x17.api.StopSessionRequest\x1a\x18.api.StopSessionResponse\"\x00\x12K\n" +
-	"\x0eSetJoinTimeout\x12\x1a.api.SetJoinTimeoutRequest\x1a\x1b.api.SetJoinTimeoutResponse\"\x00B(Z&github.com/owenthereal/upterm/host/apib\x06proto3"
+	"\x0eSetJoinTimeout\x12\x1a.api.SetJoinTimeoutRequest\x1a\x1b.api.SetJoinTimeoutResponse\"\x00\x12Q\n" +
+	"\x10SetSessionLimits\x12\x1c.api.SetSessionLimitsRequest\x1a\x1d.api.SetSessionLimitsResponse\"\x00B(Z&github.com/owenthereal/upterm/host/apib\x06proto3"
 
 var (
 	file_api_proto_rawDescOnce sync.Once
@@ -1021,42 +1303,52 @@ func file_api_proto_rawDescGZIP() []byte {
 	return file_api_proto_rawDescData
 }
 
-var file_api_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_api_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_api_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
+var file_api_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_api_proto_goTypes = []any{
-	(SetJoinTimeoutResponse_Outcome)(0), // 0: api.SetJoinTimeoutResponse.Outcome
-	(Client_Kind)(0),                    // 1: api.Client.Kind
-	(Identifier_Type)(0),                // 2: api.Identifier.Type
-	(*GetSessionRequest)(nil),           // 3: api.GetSessionRequest
-	(*StopSessionRequest)(nil),          // 4: api.StopSessionRequest
-	(*StopSessionResponse)(nil),         // 5: api.StopSessionResponse
-	(*SetJoinTimeoutRequest)(nil),       // 6: api.SetJoinTimeoutRequest
-	(*SetJoinTimeoutResponse)(nil),      // 7: api.SetJoinTimeoutResponse
-	(*JoinState)(nil),                   // 8: api.JoinState
-	(*GetSessionResponse)(nil),          // 9: api.GetSessionResponse
-	(*AuthorizedKey)(nil),               // 10: api.AuthorizedKey
-	(*Client)(nil),                      // 11: api.Client
-	(*Identifier)(nil),                  // 12: api.Identifier
+	(SetJoinTimeoutResponse_Outcome)(0),   // 0: api.SetJoinTimeoutResponse.Outcome
+	(SetSessionLimitsResponse_Outcome)(0), // 1: api.SetSessionLimitsResponse.Outcome
+	(Client_Kind)(0),                      // 2: api.Client.Kind
+	(Identifier_Type)(0),                  // 3: api.Identifier.Type
+	(*GetSessionRequest)(nil),             // 4: api.GetSessionRequest
+	(*StopSessionRequest)(nil),            // 5: api.StopSessionRequest
+	(*StopSessionResponse)(nil),           // 6: api.StopSessionResponse
+	(*SetJoinTimeoutRequest)(nil),         // 7: api.SetJoinTimeoutRequest
+	(*SetJoinTimeoutResponse)(nil),        // 8: api.SetJoinTimeoutResponse
+	(*JoinState)(nil),                     // 9: api.JoinState
+	(*SetSessionLimitsRequest)(nil),       // 10: api.SetSessionLimitsRequest
+	(*SetSessionLimitsResponse)(nil),      // 11: api.SetSessionLimitsResponse
+	(*SessionLimits)(nil),                 // 12: api.SessionLimits
+	(*GetSessionResponse)(nil),            // 13: api.GetSessionResponse
+	(*AuthorizedKey)(nil),                 // 14: api.AuthorizedKey
+	(*Client)(nil),                        // 15: api.Client
+	(*Identifier)(nil),                    // 16: api.Identifier
 }
 var file_api_proto_depIdxs = []int32{
 	0,  // 0: api.SetJoinTimeoutResponse.outcome:type_name -> api.SetJoinTimeoutResponse.Outcome
-	8,  // 1: api.SetJoinTimeoutResponse.state:type_name -> api.JoinState
-	11, // 2: api.GetSessionResponse.connected_clients:type_name -> api.Client
-	10, // 3: api.GetSessionResponse.authorized_keys:type_name -> api.AuthorizedKey
-	8,  // 4: api.GetSessionResponse.join_state:type_name -> api.JoinState
-	1,  // 5: api.Client.kind:type_name -> api.Client.Kind
-	2,  // 6: api.Identifier.type:type_name -> api.Identifier.Type
-	3,  // 7: api.AdminService.GetSession:input_type -> api.GetSessionRequest
-	4,  // 8: api.AdminService.StopSession:input_type -> api.StopSessionRequest
-	6,  // 9: api.AdminService.SetJoinTimeout:input_type -> api.SetJoinTimeoutRequest
-	9,  // 10: api.AdminService.GetSession:output_type -> api.GetSessionResponse
-	5,  // 11: api.AdminService.StopSession:output_type -> api.StopSessionResponse
-	7,  // 12: api.AdminService.SetJoinTimeout:output_type -> api.SetJoinTimeoutResponse
-	10, // [10:13] is the sub-list for method output_type
-	7,  // [7:10] is the sub-list for method input_type
-	7,  // [7:7] is the sub-list for extension type_name
-	7,  // [7:7] is the sub-list for extension extendee
-	0,  // [0:7] is the sub-list for field type_name
+	9,  // 1: api.SetJoinTimeoutResponse.state:type_name -> api.JoinState
+	1,  // 2: api.SetSessionLimitsResponse.idle:type_name -> api.SetSessionLimitsResponse.Outcome
+	1,  // 3: api.SetSessionLimitsResponse.end_at:type_name -> api.SetSessionLimitsResponse.Outcome
+	12, // 4: api.SetSessionLimitsResponse.limits:type_name -> api.SessionLimits
+	15, // 5: api.GetSessionResponse.connected_clients:type_name -> api.Client
+	14, // 6: api.GetSessionResponse.authorized_keys:type_name -> api.AuthorizedKey
+	9,  // 7: api.GetSessionResponse.join_state:type_name -> api.JoinState
+	12, // 8: api.GetSessionResponse.limits:type_name -> api.SessionLimits
+	2,  // 9: api.Client.kind:type_name -> api.Client.Kind
+	3,  // 10: api.Identifier.type:type_name -> api.Identifier.Type
+	4,  // 11: api.AdminService.GetSession:input_type -> api.GetSessionRequest
+	5,  // 12: api.AdminService.StopSession:input_type -> api.StopSessionRequest
+	7,  // 13: api.AdminService.SetJoinTimeout:input_type -> api.SetJoinTimeoutRequest
+	10, // 14: api.AdminService.SetSessionLimits:input_type -> api.SetSessionLimitsRequest
+	13, // 15: api.AdminService.GetSession:output_type -> api.GetSessionResponse
+	6,  // 16: api.AdminService.StopSession:output_type -> api.StopSessionResponse
+	8,  // 17: api.AdminService.SetJoinTimeout:output_type -> api.SetJoinTimeoutResponse
+	11, // 18: api.AdminService.SetSessionLimits:output_type -> api.SetSessionLimitsResponse
+	15, // [15:19] is the sub-list for method output_type
+	11, // [11:15] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_api_proto_init() }
@@ -1065,13 +1357,14 @@ func file_api_proto_init() {
 		return
 	}
 	file_api_proto_msgTypes[6].OneofWrappers = []any{}
+	file_api_proto_msgTypes[9].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_proto_rawDesc), len(file_api_proto_rawDesc)),
-			NumEnums:      3,
-			NumMessages:   10,
+			NumEnums:      4,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

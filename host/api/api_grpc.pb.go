@@ -25,6 +25,7 @@ type AdminServiceClient interface {
 	GetSession(ctx context.Context, in *GetSessionRequest, opts ...grpc.CallOption) (*GetSessionResponse, error)
 	StopSession(ctx context.Context, in *StopSessionRequest, opts ...grpc.CallOption) (*StopSessionResponse, error)
 	SetJoinTimeout(ctx context.Context, in *SetJoinTimeoutRequest, opts ...grpc.CallOption) (*SetJoinTimeoutResponse, error)
+	SetSessionLimits(ctx context.Context, in *SetSessionLimitsRequest, opts ...grpc.CallOption) (*SetSessionLimitsResponse, error)
 }
 
 type adminServiceClient struct {
@@ -62,6 +63,15 @@ func (c *adminServiceClient) SetJoinTimeout(ctx context.Context, in *SetJoinTime
 	return out, nil
 }
 
+func (c *adminServiceClient) SetSessionLimits(ctx context.Context, in *SetSessionLimitsRequest, opts ...grpc.CallOption) (*SetSessionLimitsResponse, error) {
+	out := new(SetSessionLimitsResponse)
+	err := c.cc.Invoke(ctx, "/api.AdminService/SetSessionLimits", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AdminServiceServer is the server API for AdminService service.
 // All implementations should embed UnimplementedAdminServiceServer
 // for forward compatibility
@@ -69,6 +79,7 @@ type AdminServiceServer interface {
 	GetSession(context.Context, *GetSessionRequest) (*GetSessionResponse, error)
 	StopSession(context.Context, *StopSessionRequest) (*StopSessionResponse, error)
 	SetJoinTimeout(context.Context, *SetJoinTimeoutRequest) (*SetJoinTimeoutResponse, error)
+	SetSessionLimits(context.Context, *SetSessionLimitsRequest) (*SetSessionLimitsResponse, error)
 }
 
 // UnimplementedAdminServiceServer should be embedded to have forward compatible implementations.
@@ -83,6 +94,9 @@ func (UnimplementedAdminServiceServer) StopSession(context.Context, *StopSession
 }
 func (UnimplementedAdminServiceServer) SetJoinTimeout(context.Context, *SetJoinTimeoutRequest) (*SetJoinTimeoutResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method SetJoinTimeout not implemented")
+}
+func (UnimplementedAdminServiceServer) SetSessionLimits(context.Context, *SetSessionLimitsRequest) (*SetSessionLimitsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SetSessionLimits not implemented")
 }
 
 // UnsafeAdminServiceServer may be embedded to opt out of forward compatibility for this service.
@@ -150,6 +164,24 @@ func _AdminService_SetJoinTimeout_Handler(srv interface{}, ctx context.Context, 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AdminService_SetSessionLimits_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetSessionLimitsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).SetSessionLimits(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/api.AdminService/SetSessionLimits",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).SetSessionLimits(ctx, req.(*SetSessionLimitsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AdminService_ServiceDesc is the grpc.ServiceDesc for AdminService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -168,6 +200,10 @@ var AdminService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SetJoinTimeout",
 			Handler:    _AdminService_SetJoinTimeout_Handler,
+		},
+		{
+			MethodName: "SetSessionLimits",
+			Handler:    _AdminService_SetSessionLimits_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

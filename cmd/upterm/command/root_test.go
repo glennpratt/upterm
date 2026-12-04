@@ -560,10 +560,10 @@ func TestPerRunFlagsAreExactlyTheRunsOwnChoices(t *testing.T) {
 	}
 	walk(Root())
 	require.ElementsMatch(t, []string{
-		"upterm host --detach", "upterm host --name", "upterm host --output",
+		"upterm host --detach", "upterm host --name", "upterm host --output", "upterm host --end-at",
 		"upterm join --wait",
 		"upterm session current --output", "upterm session info --output",
-		"upterm session set --join-timeout",
+		"upterm session set --join-timeout", "upterm session set --idle-timeout", "upterm session set --end-at",
 	}, got)
 }
 
@@ -671,7 +671,7 @@ func TestPerRunWarnsOncePerValue(t *testing.T) {
 	require.Equal(t, 1, code)
 	require.Equal(t, "upterm: ignoring UPTERM_JOIN_TIMEOUT for upterm session set; pass --join-timeout\n"+
 		"upterm: ignoring the join-timeout key in "+utils.UptermConfigFilePath()+" for upterm session set; pass --join-timeout\n"+
-		"upterm: nothing to set: pass --join-timeout\n", stderr)
+		"upterm: nothing to set: pass --join-timeout, --idle-timeout or --end-at\n", stderr)
 	_, stderr, code = runCLI(t, "session", "set", "nosuch", "--join-timeout", "1m")
 	require.Equal(t, 4, code)
 	require.Equal(t, "upterm: no session named \"nosuch\"\n", stderr)
@@ -689,7 +689,7 @@ func TestPerRunWarningsAreTheParentsOnly(t *testing.T) {
 	t.Setenv(daemonHandoffEnv, "3")
 	_, stderr, code = runCLI(t, "session", "set", "nosuch")
 	require.Equal(t, 1, code)
-	require.Equal(t, "upterm: nothing to set: pass --join-timeout\n", stderr)
+	require.Equal(t, "upterm: nothing to set: pass --join-timeout, --idle-timeout or --end-at\n", stderr)
 }
 
 func TestOrdinaryFlagsStillBind(t *testing.T) {

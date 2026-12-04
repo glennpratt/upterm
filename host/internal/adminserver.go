@@ -152,6 +152,15 @@ type AdminServer struct {
 	// GetSession. Nil reports none.
 	JoinState func() *api.JoinState
 
+	// OnSetSessionLimits changes the session's idle timeout, end time, or
+	// both (a nil leaves that one as it is) and reports what it found. Nil
+	// answers Unimplemented, as a daemon without the call would.
+	OnSetSessionLimits func(idleTimeout *time.Duration, endAt *time.Time) *api.SetSessionLimitsResponse
+
+	// Limits reports the idle timeout and end time as the daemon holds them,
+	// for GetSession. Nil reports none.
+	Limits func() *api.SessionLimits
+
 	// Name is the session's name, for GetSession. Empty reports none.
 	Name string
 
@@ -202,16 +211,18 @@ func (s *AdminServer) Serve(ctx context.Context) error {
 	}
 	s.srv = grpc.NewServer()
 	api.RegisterAdminServiceServer(s.srv, &adminServiceServer{
-		Session:          s.Session,
-		Route:            s.Route,
-		ClientRepo:       s.ClientRepo,
-		Forwards:         s.Forwards,
-		LaunchID:         s.LaunchID,
-		OnStop:           s.OnStop,
-		OnSetJoinTimeout: s.OnSetJoinTimeout,
-		JoinState:        s.JoinState,
-		Name:             s.Name,
-		State:            s.State,
+		Session:            s.Session,
+		Route:              s.Route,
+		ClientRepo:         s.ClientRepo,
+		Forwards:           s.Forwards,
+		LaunchID:           s.LaunchID,
+		OnStop:             s.OnStop,
+		OnSetJoinTimeout:   s.OnSetJoinTimeout,
+		JoinState:          s.JoinState,
+		OnSetSessionLimits: s.OnSetSessionLimits,
+		Limits:             s.Limits,
+		Name:               s.Name,
+		State:              s.State,
 	})
 	srv := s.srv
 	s.Unlock()
@@ -249,16 +260,18 @@ func (s *AdminServer) Shutdown(ctx context.Context) error {
 }
 
 type adminServiceServer struct {
-	Session          *api.GetSessionResponse
-	Route            *SessionRoute
-	ClientRepo       *ClientRepo
-	Forwards         *Forwards
-	LaunchID         string
-	OnStop           func()
-	OnSetJoinTimeout func(time.Duration) *api.SetJoinTimeoutResponse
-	JoinState        func() *api.JoinState
-	Name             string
-	State            func() SessionState
+	Session            *api.GetSessionResponse
+	Route              *SessionRoute
+	ClientRepo         *ClientRepo
+	Forwards           *Forwards
+	LaunchID           string
+	OnStop             func()
+	OnSetJoinTimeout   func(time.Duration) *api.SetJoinTimeoutResponse
+	JoinState          func() *api.JoinState
+	OnSetSessionLimits func(*time.Duration, *time.Time) *api.SetSessionLimitsResponse
+	Limits             func() *api.SessionLimits
+	Name               string
+	State              func() SessionState
 }
 
 func (s *adminServiceServer) GetSession(ctx context.Context, in *api.GetSessionRequest) (*api.GetSessionResponse, error) {
@@ -278,6 +291,7 @@ func (s *adminServiceServer) GetSession(ctx context.Context, in *api.GetSessionR
 		SftpDisabled:     s.Session.SftpDisabled,
 		Open:             s.Session.Open,
 		JoinState:        s.joinState(),
+		Limits:           s.limits(),
 		LaunchId:         s.LaunchID,
 
 		// What the host decided at startup, which the session cannot change.
@@ -289,6 +303,15 @@ func (s *adminServiceServer) GetSession(ctx context.Context, in *api.GetSessionR
 	}
 	DescribeSession(resp, s.Name, s.State)
 	return resp, nil
+}
+
+// limits is the live idle timeout and end time, or none for a server that
+// has none.
+func (s *adminServiceServer) limits() *api.SessionLimits {
+	if s.Limits == nil {
+		return nil
+	}
+	return s.Limits()
 }
 
 // joinState is the live join timeout, or none for a server that has none.
@@ -349,4 +372,42 @@ func (s *adminServiceServer) SetJoinTimeout(ctx context.Context, in *api.SetJoin
 		return nil, status.Error(codes.Unimplemented, "this session does not take a join timeout")
 	}
 	return s.OnSetJoinTimeout(time.Duration(in.GetTimeoutNanos())), nil
+}
+
+// SetSessionLimits changes the idle timeout, the end time, or both, of the
+// launch the request names, and only that one, for StopSession's reason.
+func (s *adminServiceServer) SetSessionLimits(ctx context.Context, in *api.SetSessionLimitsRequest) (*api.SetSessionLimitsResponse, error) {
+	if s.LaunchID == "" {
+		return nil, status.Errorf(codes.FailedPrecondition,
+			"this session has no launch to be changed by name; the request named %q", in.GetLaunchId())
+	}
+	if in.GetLaunchId() != s.LaunchID {
+		return nil, status.Errorf(codes.FailedPrecondition,
+			"this socket holds launch %s; the request named %q", s.LaunchID, in.GetLaunchId())
+	}
+	var (
+		idle  *time.Duration
+		endAt *time.Time
+	)
+	if in.IdleTimeoutNanos != nil {
+		if in.GetIdleTimeoutNanos() < 0 {
+			return nil, status.Errorf(codes.InvalidArgument, "an idle timeout cannot be negative: %s", time.Duration(in.GetIdleTimeoutNanos()))
+		}
+		d := time.Duration(in.GetIdleTimeoutNanos())
+		idle = &d
+	}
+	if in.EndAtUnixNano != nil {
+		var t time.Time
+		if n := in.GetEndAtUnixNano(); n != 0 {
+			t = time.Unix(0, n).UTC()
+		}
+		endAt = &t
+	}
+	if idle == nil && endAt == nil {
+		return nil, status.Error(codes.InvalidArgument, "nothing to set: name an idle timeout, an end time, or both")
+	}
+	if s.OnSetSessionLimits == nil {
+		return nil, status.Error(codes.Unimplemented, "this session does not take an idle timeout or end time")
+	}
+	return s.OnSetSessionLimits(idle, endAt), nil
 }

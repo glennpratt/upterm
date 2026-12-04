@@ -34,4 +34,6 @@ const (
 	CauseSignaled    = "signaled"     // the daemon received a signal and shut down, or the command was killed by one on its own
 	CauseCanceled    = "canceled"     // the daemon's run was cancelled
 	CauseJoinTimeout = "join_timeout" // no guest joined within the join timeout; status 0
+	CauseIdleTimeout = "idle_timeout" // a guest had joined, then nobody was connected for the idle timeout; status 0
+	CauseDeadline    = "deadline"     // the session reached its end time (--end-at); status 1
 )

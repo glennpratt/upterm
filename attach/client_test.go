@@ -2139,6 +2139,8 @@ func TestEveryCauseTheDaemonNamesIsReadAsItsKind(t *testing.T) {
 		{"signaled", upterm.SessionEnd{Cause: upterm.CauseSignaled, Signal: "KILL"}, Cause{Kind: CauseSignaled, Signal: "KILL"}},
 		{"canceled", upterm.SessionEnd{Cause: upterm.CauseCanceled}, Cause{Kind: CauseCanceled}},
 		{"join timeout", upterm.SessionEnd{Cause: upterm.CauseJoinTimeout}, Cause{Kind: CauseJoinTimeout}},
+		{"idle timeout", upterm.SessionEnd{Cause: upterm.CauseIdleTimeout}, Cause{Kind: CauseIdleTimeout}},
+		{"end time", upterm.SessionEnd{Cause: upterm.CauseDeadline}, Cause{Kind: CauseDeadline}},
 		// A newer daemon's cause is not one this client knows; guessing
 		// would put words in the daemon's mouth. It is still a cause, which
 		// the status alone doesn't explain.

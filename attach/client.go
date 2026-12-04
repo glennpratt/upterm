@@ -315,6 +315,10 @@ func (e *endReader) cause() Cause {
 		return Cause{Kind: CauseCanceled}
 	case upterm.CauseJoinTimeout:
 		return Cause{Kind: CauseJoinTimeout}
+	case upterm.CauseIdleTimeout:
+		return Cause{Kind: CauseIdleTimeout}
+	case upterm.CauseDeadline:
+		return Cause{Kind: CauseDeadline}
 	}
 	return Cause{Kind: CauseUnknown}
 }
